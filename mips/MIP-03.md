@@ -163,13 +163,15 @@ each filter; `filter_values` bounds each kinds/signers array.
 `cursor_bytes` bounds cursor UTF-8 length. `query_cursor_seconds` and
 `sync_cursor_seconds` bound validity from issuance, not from `created_at`.
 `publication_states` bounds durable MIP-04 publication high-water records.
-`publication_tombstone_seconds` is the minimum duration after a winning
-revision expires during which an orphan high-water record (with no lower
-revisions remaining locally) is retained before garbage collection.
+`publication_tombstone_seconds` is the minimum duration after the last locally
+servable revision of a publication expires during which its orphan high-water
+record (with no revisions of that publication remaining servable locally) is
+retained before garbage collection.
 Under `publication_states` budget pressure, a relay SHOULD reclaim orphan
-records that have no locally retained lower revisions (oldest first) before
-rejecting new publications; only when all slots hold active publications with
-retained lower revisions must it reject a new publication with `limit_exceeded`.
+tombstone records (oldest first) before rejecting new publications; only when
+all slots hold active publications (whose winning revision is still servable)
+or protected tombstones (where at least one lower revision remains locally
+servable) must it reject a new publication with `limit_exceeded`.
 `future_skew_seconds` is the maximum accepted future timestamp offset against
 the relay's clock; a refusal is policy, not a signature failure.
 
@@ -262,9 +264,12 @@ Duplicate submission does not automatically renew retention, add another
 admission, or restart propagation. Reformatting equivalent JSON is not a new
 event. Even a duplicate submission must pass envelope, ID, and signature
 validation (MIP-01 and MIP-02). Once verified, if the event ID is already
-stored locally, return `200 already_stored` with its existing `retain_until`
-without re-evaluating mutable admission policies (such as `future_skew_seconds`
-or subsequent policy tightenings).
+stored and locally servable (not past `max_retention_seconds`), return
+`200 already_stored` with its existing `retain_until` without re-evaluating
+mutable admission policies (such as `future_skew_seconds` or subsequent policy
+tightenings). An event that has passed `max_retention_seconds` is no longer
+servable and MUST NOT return `200 already_stored`, even if background disk
+cleanup has not yet removed its bytes.
 
 A seen-ID record without the content is not `already_stored`. If the relay
 accepts and stores a previously evicted event again, it is a new local admission.
@@ -437,7 +442,10 @@ publication count. New revisions arriving before the previous boundary belong
 to a new traversal (use `POST /events/sync` for continuous following). If a
 preferred event is superseded or no longer servable, omit it and never
 substitute a lower revision. Cursors MUST advance cleanly and never repeat
-already-returned IDs.
+already-returned event IDs; because `created_at` is author-declared and need
+not increase with `revision`, a concurrent newer revision with a backdated
+`created_at` may appear on a later page under its newer event ID, and clients
+may deduplicate by logical publication using MIP-04 preference rules.
 
 MIP-04's retention/anti-rollback requirement also applies before selection.
 A relay MUST NOT forget a known higher revision while any lower revision of
@@ -563,10 +571,11 @@ Malformed path IDs use `invalid_request`. Hash and signature failures are
 distinct; calculate the hash before verifying the signature. Byte/overload
 controls may reject before parsing. Otherwise validate media type, JSON,
 request shape/version, envelope, ID, and signature; for `POST /events`, if the
-verified ID is already stored locally return `200 already_stored`, otherwise
-validate implemented kind and then local policy. For multiple request defects
-use the first encountered in that order. Unknown routes and unsupported HTTP
-methods use normal HTTP semantics.
+verified ID is already stored and locally servable (not past
+`max_retention_seconds`) return `200 already_stored`, otherwise validate
+implemented kind and then local policy. For multiple request defects use the
+first encountered in that order. Unknown routes and unsupported HTTP methods
+use normal HTTP semantics.
 
 ```json
 {

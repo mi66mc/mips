@@ -83,9 +83,9 @@ interoperability.
 Suggested starting configuration is the MIP-03 complete example. Test scripts
 may use shorter retention/tombstone/cursor windows if `/info` advertises the
 actual values. Use a configurable finite `publication_states` budget, reclaim
-orphan tombstones without retained lower revisions before rejecting new works,
-and reject new publications with `limit_exceeded` only when all slots hold
-active publications with retained lower revisions.
+orphan tombstones (publications with no locally servable revisions remaining)
+before rejecting new works, and reject new publications with `limit_exceeded`
+only when all slots hold active publications or protected tombstones.
 
 ### First acceptance scenarios
 

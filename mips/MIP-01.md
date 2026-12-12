@@ -73,15 +73,20 @@ depth, floating-point (non-integer) numbers, non-finite numbers, invalid Unicode
 and lone surrogates. Strings MUST NOT be Unicode-normalized during validation or
 signing.
 
-Every JSON number at any depth in a version 1 event MUST be an exact integer
-within the IEEE 754 safe-integer range `-9007199254740991` to `9007199254740991`
-(`-(2^53 - 1)` to `2^53 - 1`). Numbers with fractional parts or non-integer
-exponents MUST be rejected. Kinds and timestamps additionally require
-non-negative integers. Exact decimal values (such as prices or coordinates) and
-integers outside the safe-integer range MUST be encoded as strings when their
-defining MIP permits them. Negative zero (`-0`) has no distinct meaning and
-canonicalizes to `0` under
-[JCS](https://www.rfc-editor.org/rfc/rfc8785.html).
+Every JSON number at any depth in a version 1 event MUST have an exact
+mathematical integer value within the IEEE 754 safe-integer range
+`-9007199254740991` to `9007199254740991` (`-(2^53 - 1)` to `2^53 - 1`).
+Numbers whose exact value is non-integer (such as `1.5` or `1e-1`) or outside
+that range (such as `1e20`) MUST be rejected; parsers MUST check exact
+integrality and bounds before any lossy floating-point rounding.
+Integer-valued literals written with decimal or exponent notation (such as
+`1.0` or `1e2`) are permitted when their exact value is within range and
+canonicalize to base-10 integer form (`1`, `100`) under
+[JCS](https://www.rfc-editor.org/rfc/rfc8785.html). Kinds and timestamps
+additionally require non-negative integers. Exact decimal values (such as
+prices or coordinates) and integers outside the safe-integer range MUST be
+encoded as strings when their defining MIP permits them. Negative zero (`-0`)
+has no distinct meaning and canonicalizes to `0` under JCS.
 
 Banning floating-point numbers removes cross-language IEEE 754 formatting
 divergence from JCS canonicalization while keeping wire compatibility with

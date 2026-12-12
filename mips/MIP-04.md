@@ -56,17 +56,20 @@ case-sensitive. Reusing it means revising the same work, not creating another.
 It need not equal the title, and a title change must not change this identity.
 
 `title` and `summary` are optional strings of at most 200 and 1000 Unicode
-scalar values respectively. `topics` is an optional array of at most 20 unique
+scalar values respectively. `topics` is an optional array of 0–20 unique
 strings, each with 1–64 Unicode scalar values. `language` is an optional
 non-empty string of at most 64 Unicode scalar values; apps SHOULD use a BCP 47
 language tag, but relay validation only checks its string bounds.
 
-`references` is an optional array of at most 200 bibliographic entries, each
-with a unique `id` (1–64 ASCII characters matching
+`references` is an optional array of 0–200 bibliographic entries, each with a
+unique `id` (1–64 ASCII characters matching
 `[A-Za-z0-9][A-Za-z0-9._:-]{0,63}`) and required `title` (1–300 Unicode scalar
-values), plus optional `authors` (at most 50 strings of 1–128 scalar values),
+values), plus optional `authors` (0–50 strings of 1–128 scalar values),
 `published` (1–64 scalar values), `url` (1–2048 scalar values), and `note`
-(1–500 scalar values). Compare all metadata exactly without normalization.
+(1–500 scalar values). Unknown optional members inside a `PublicationReference`
+object (such as `doi`, `isbn`, or `publisher`) are allowed and remain signed;
+receivers preserve them and ignore fields they do not understand. Compare all
+metadata exactly without normalization.
 
 `header` is the single source of truth for structured publication metadata.
 Do not duplicate metadata in an embedded YAML frontmatter block inside
@@ -181,20 +184,31 @@ without substituting a lower revision. Raw history and exact retrieval may
 still serve retained older editions. A higher valid revision can become current.
 
 To prevent permanent state-exhaustion denial of service under open admission,
-high-water records are **not** required to live forever:
+high-water records are classified into three states and are **not** required to
+live forever:
 
-- Once no lower revision of `(signer, kind, publication)` remains stored
-  locally and `publication_tombstone_seconds` has elapsed, the relay MAY
-  garbage-collect the orphan high-water record.
-- Under `publication_states` budget pressure, the relay SHOULD evict orphan
-  high-water records (oldest first) that have no locally retained lower
-  revisions before rejecting new publications.
+- **Active publication:** the winning revision is still stored and locally
+  servable; its high-water record MUST NOT be evicted while it remains servable.
+- **Protected tombstone:** the winning revision is no longer servable, but at
+  least one lower revision of `(signer, kind, publication)` remains stored
+  locally; its high-water record MUST NOT be evicted while any lower revision
+  remains servable.
+- **Orphan tombstone:** no revision of `(signer, kind, publication)` (neither
+  the winning revision nor any lower revision) remains locally servable.
+
+Garbage-collection and budget rules:
+
+- Once a record becomes an **orphan tombstone** and
+  `publication_tombstone_seconds` has elapsed since the last servable revision
+  expired, the relay MAY garbage-collect it.
+- Under `publication_states` budget pressure, the relay SHOULD evict **orphan
+  tombstones** (oldest first) before rejecting new publications.
 - A relay whose local policy discards older revisions once a higher revision is
-  accepted reduces tombstone retention pressure accordingly.
-- Only when the `publication_states` budget is filled by active publications
-  with retained lower revisions MUST the relay reject a new publication with
-  `limit_exceeded` (or disable `current_kinds`) rather than resurrecting an
-  older retained edition.
+  accepted reduces protected-tombstone retention pressure accordingly.
+- Only when the `publication_states` budget is filled by **active publications
+  and protected tombstones** MUST the relay reject a new publication with
+  `limit_exceeded` (or disable `current_kinds`) rather than dropping an active
+  publication or resurrecting an older retained edition.
 
 Once both all revisions and the tombstone for a publication have expired and
 been evicted, the relay retains no memory of that publication and cannot prevent
