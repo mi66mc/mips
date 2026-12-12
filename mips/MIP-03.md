@@ -26,10 +26,8 @@ absence look like proof of global absence.
 | --- | --- | --- |
 | `POST` | `/events` | Submit one complete signed event. |
 | `GET` | `/events/{id}` | Fetch one locally available event. |
-| `QUERY` | `/events` | Filter local events. |
-| `POST` | `/events/query` | Compatibility form of the same query. |
-| `QUERY` | `/events/sync` | Follow the relay's local admission stream. |
-| `POST` | `/events/sync` | Compatibility form of synchronization. |
+| `POST` | `/events/query` | Filter local events. |
+| `POST` | `/events/sync` | Follow the relay's local admission stream. |
 | `GET` | `/info` | Discover capabilities, limits, and policies. |
 | `GET` | `/relays` | Obtain public signed relay announcements under MIP-06. |
 | `GET` | `/events/{id}?lookup=true` | Explicit, optional, bounded assisted lookup. |
@@ -45,11 +43,11 @@ Query, synchronization, filter, and condition request objects are closed:
 unknown members are rejected. Response metadata is extensible; clients may
 ignore unknown response metadata, but MUST preserve and verify complete events.
 
-`QUERY` follows [RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html).
-Its POST alternative has identical query and cursor semantics. Clients may
-use the alternative when the method is rejected by their HTTP stack or an
-intermediary, or receives `405`/`501`. They MUST NOT treat a semantic validation
-error as a reason to bypass validation through the other endpoint.
+Query and synchronization use `POST` with JSON bodies for universal
+compatibility across browsers, reverse proxies, CDNs, and HTTP libraries.
+Optional low-latency push transports (such as Server-Sent Events or WebSockets)
+may be specified later as separate transport extensions without changing these
+polling semantics.
 
 Browser-facing relays need appropriate CORS configuration for the methods and
 headers they offer. Additional standard HTTP methods do not alter Murm semantics.
@@ -69,10 +67,7 @@ The numbers are configurable relay policy, not universal protocol constants.
   "validated_kinds": [1],
   "accept_unknown_kinds": false,
   "features": {
-    "http_query": true,
-    "post_query": true,
     "sync": true,
-    "post_sync": true,
     "current_kinds": [1],
     "relay_announcements": false,
     "lookup": false
@@ -90,8 +85,8 @@ The numbers are configurable relay policy, not universal protocol constants.
     "cursor_bytes": 4096,
     "query_cursor_seconds": 1800,
     "sync_cursor_seconds": 604800,
-    "snapshot_events": 10000,
     "publication_states": 100000,
+    "publication_tombstone_seconds": 2592000,
     "future_skew_seconds": 1800
   },
   "kind_policies": {
@@ -112,6 +107,7 @@ The numbers are configurable relay policy, not universal protocol constants.
   "rate_limits": [
     {"operation": "publish", "scope": "ip", "requests": 60, "window_seconds": 60},
     {"operation": "query", "scope": "ip", "requests": 120, "window_seconds": 60},
+    {"operation": "sync", "scope": "ip", "requests": 60, "window_seconds": 60},
     {"operation": "sync", "scope": "global", "requests": 600, "window_seconds": 60}
   ],
   "policies": {
@@ -144,30 +140,36 @@ is its subset for which full public kind validation is implemented.
 An accepted kind outside that subset is opaque. `accept_unknown_kinds` controls
 admission of kinds absent from `accepted_kinds`; it does not assign semantics.
 
-The four method flags advertise the operations named by them. `current_kinds`
-is the subset of `validated_kinds` that supports current-view selection and
+`sync` advertises support for `POST /events/sync`. `current_kinds` is the
+subset of `validated_kinds` that supports current-view selection and
 pagination. `relay_announcements` controls `GET /relays` under MIP-06.
 `lookup` controls explicit exact-ID assisted lookup; its additional budgets and
 incomplete-search responses are outside the initial test profile.
 
-All limits above are positive safe integers, except `future_skew_seconds`
-which may be zero. `json_depth` counts the outermost JSON object/array as depth
-1; scalars add no container level. `event_bytes` bounds the decoded UTF-8 event
-as received. `request_bytes` bounds decoded bodies; query and sync requests
-also obey `query_bytes`. `response_bytes` bounds successful JSON bodies after
-serialization. An accepted event must fit a one-event response with metadata;
-a relay must leave sufficient overhead or reject it before storing.
+All limits above are positive safe integers, except `future_skew_seconds` and
+`publication_tombstone_seconds` which may be zero. `json_depth` counts the
+outermost JSON object/array as depth 1; scalars add no container level.
+`event_bytes` bounds the decoded UTF-8 event as received. `request_bytes`
+bounds decoded bodies; query and sync requests also obey `query_bytes`.
+`response_bytes` bounds successful JSON bodies after serialization.
+A relay's configuration MUST ensure `response_bytes` strictly exceeds the
+maximum accepted `event_bytes` plus response envelope and cursor overhead
+(`cursor_bytes` and JSON wrapper) so that every accepted event fits in at least
+a one-event query or sync response.
 
 `filters` bounds filter objects; `header_conditions` bounds conditions in
 each filter; `filter_values` bounds each kinds/signers array.
 `query_results` bounds `limit` for both query and sync.
 `cursor_bytes` bounds cursor UTF-8 length. `query_cursor_seconds` and
 `sync_cursor_seconds` bound validity from issuance, not from `created_at`.
-`snapshot_events` bounds one current-view snapshot; an oversized selection
-returns `limit_exceeded`, never a silently truncated view.
 `publication_states` bounds durable MIP-04 publication high-water records.
-Reject a new publication with `limit_exceeded` if no state slot is available;
-do not discard remembered withdrawals to admit another work.
+`publication_tombstone_seconds` is the minimum duration after a winning
+revision expires during which an orphan high-water record (with no lower
+revisions remaining locally) is retained before garbage collection.
+Under `publication_states` budget pressure, a relay SHOULD reclaim orphan
+records that have no locally retained lower revisions (oldest first) before
+rejecting new publications; only when all slots hold active publications with
+retained lower revisions must it reject a new publication with `limit_exceeded`.
 `future_skew_seconds` is the maximum accepted future timestamp offset against
 the relay's clock; a refusal is policy, not a signature failure.
 
@@ -192,8 +194,9 @@ Each rate rule has `operation` (`publish`, `fetch`, `query`, `sync`, `info`,
 or `relays`), `scope` (`ip` or `global`), and positive safe integers `requests`
 and `window_seconds`. Rules use fixed UTC-aligned windows:
 `floor(unix_seconds / window_seconds)`. All matching rules apply.
-Failed attempts count as requests too. QUERY and its POST alternative share
-one operation budget; fallback cannot reset it. `fetch` includes lookup calls.
+Failed attempts count as requests too. `fetch` includes lookup calls.
+Operators SHOULD pair any `global` quota with a stricter per-`ip` quota so a
+single caller cannot starve all other clients and peer relays.
 
 An omitted operation has no fixed advertised request quota; aggregate overload
 controls still apply. `ip` means the connection's source IP, not an arbitrary
@@ -203,7 +206,7 @@ proxy to establish that IP. IP limits do not identify people or introduce login.
 Return `429 rate_limited` with `Retry-After` in seconds until the blocking
 window resets. If multiple rules block, use the longest applicable delay.
 Temporary resource overload outside these quotas uses `503`.
-Clients wait before retrying and do not switch HTTP aliases to evade limits.
+Clients wait before retrying.
 
 `propagation` fields above are required when it is enabled.
 They bound peers, total send attempts across peers, job lifetime, queued jobs,
@@ -257,7 +260,11 @@ of future storage.
 
 Duplicate submission does not automatically renew retention, add another
 admission, or restart propagation. Reformatting equivalent JSON is not a new
-event. Even a duplicate submission must pass event validation.
+event. Even a duplicate submission must pass envelope, ID, and signature
+validation (MIP-01 and MIP-02). Once verified, if the event ID is already
+stored locally, return `200 already_stored` with its existing `retain_until`
+without re-evaluating mutable admission policies (such as `future_skew_seconds`
+or subsequent policy tightenings).
 
 A seen-ID record without the content is not `already_stored`. If the relay
 accepts and stores a previously evicted event again, it is a new local admission.
@@ -392,8 +399,9 @@ type QueryResponse = {
 ```
 
 `next_cursor: null` means the traversal has ended. A non-null cursor is opaque,
-bound to that relay and the canonical request with `cursor` omitted, including
-filters, limit, and view. Reuse with a different query is invalid.
+bound to that relay and the canonical request with `cursor` and `limit` omitted
+(that is, `filters` and `view`). Changing `limit` between pages is permitted;
+reuse with different filters or a different `view` is invalid.
 
 Raw queries use live keyset continuation: return matching events strictly after
 the previous sort boundary. New arrivals before that boundary are missed by
@@ -402,10 +410,9 @@ not form a fixed snapshot, and IDs already passed do not repeat.
 
 Query cursors expire at issuance plus the advertised query TTL, which is not
 extended by reusing that cursor. Each next cursor has its own issuance time.
-Persist raw cursor verification state across ordinary restart; a lost current
-snapshot may return `cursor_expired`. A changed query, forged token, or marker
-from a different relay returns `invalid_cursor`. Pagination
-does not replace the admission-based synchronization operation.
+Persist cursor verification state across ordinary restart. A changed filter or
+view, forged token, or marker from a different relay returns `invalid_cursor`.
+Pagination does not replace the admission-based synchronization operation.
 
 ### Current view
 
@@ -422,22 +429,26 @@ A withdrawn preferred revision is returned unless the filters exclude it.
 A published-only filter excludes that publication; it does not return an older
 published revision. Raw queries and exact retrieval remain available.
 
-The draft chooses a first-page snapshot of selected current-event IDs for
-current-view pagination. New revisions belong to a new traversal. If a selected
-event is no longer servable, omit it, never substitute another revision.
-Cursors must advance through omitted positions; bounded snapshot expiration
-returns an explicit cursor error. A relay unable to provide this behavior must
-not advertise current-view pagination.
+Current-view pagination uses the same live keyset continuation over the relay's
+materialized current-revisions view, ordered by `created_at` descending and
+hexadecimal `id` descending. No server-side ID snapshot is allocated per
+request, so broad queries with a small `limit` scale regardless of total
+publication count. New revisions arriving before the previous boundary belong
+to a new traversal (use `POST /events/sync` for continuous following). If a
+preferred event is superseded or no longer servable, omit it and never
+substitute a lower revision. Cursors MUST advance cleanly and never repeat
+already-returned IDs.
 
 MIP-04's retention/anti-rollback requirement also applies before selection.
-Snapshotting is not permission to forget a known withdrawal and call a lower
-retained revision current in a later traversal.
+A relay MUST NOT forget a known higher revision while any lower revision of
+that publication remains stored locally, and must never promote a lower
+retained revision to current.
 
 This is a local projection, not a claim to know the global newest revision.
 
 ### Synchronization
 
-Both sync methods accept:
+`POST /events/sync` accepts:
 
 ```ts
 type SyncRequest = {
@@ -498,10 +509,16 @@ Temporary persistence failures must not advance the cursor; replay the batch.
 The sender returns either a complete response within its limits or an HTTP
 error, not a partial response with an ambiguous completion marker.
 
-Response byte limits may produce fewer events than `limit`. Do not skip an
-otherwise servable matching event merely because the current page is full;
-continue from before that event on the next page. Query and sync continuation
-must advance even across expired records and must never loop on an empty page.
+Response byte limits may produce fewer events than `limit`. Because
+`response_bytes` strictly exceeds the maximum servable `event_bytes` plus
+response overhead, every servable event fits in at least a one-event batch.
+Do not skip an otherwise servable matching event merely because the current
+page is full; continue from before that event on the next page. Query and sync
+continuation must advance even across expired records and must never loop on an
+empty page. If an operator lowers `response_bytes` below an already-stored
+servable event, the relay MUST either reject the configuration at startup or
+return `503 temporarily_unavailable` when that event is encountered—never loop
+indefinitely or silently drop it.
 
 To follow publications, subscribe using stable identity/type information, not
 only a mutable topic or published-only status. Otherwise withdrawals and edits
@@ -532,9 +549,9 @@ The problem type is `urn:murm:problem:<code>`.
 | `unsupported_kind` | 422 | Kind not accepted, including opaque-kind policy. |
 | `unsupported_filter` | 422 | Header path or operator not advertised. |
 | `unsupported_feature` | 422 | Explicit current view, lookup, or discovery not supported. |
-| `invalid_cursor` | 400 | Malformed, forged, wrong relay, or wrong query/filter. |
-| `cursor_expired` | 410 | Expired marker, discarded snapshot, or lost required history. |
-| `limit_exceeded` | 422 | Query count/depth/limit or snapshot budget exceeded. |
+| `invalid_cursor` | 400 | Malformed, forged, wrong relay, or wrong filter/view. |
+| `cursor_expired` | 410 | Expired marker or lost required admission history. |
+| `limit_exceeded` | 422 | Query count/depth/limit or active publication-state budget exceeded. |
 | `content_too_large` | 413 | Body or event exceeds advertised decoded byte limit. |
 | `unsupported_media_type` | 415 | Request body media type is absent or unsupported. |
 | `not_found` | 404 | Valid exact ID is unavailable locally. |
@@ -545,9 +562,11 @@ The problem type is `urn:murm:problem:<code>`.
 Malformed path IDs use `invalid_request`. Hash and signature failures are
 distinct; calculate the hash before verifying the signature. Byte/overload
 controls may reject before parsing. Otherwise validate media type, JSON,
-request shape/version, envelope, ID, signature, implemented kind, then policy.
-For multiple request defects use the first encountered in that order.
-Unknown routes and unsupported HTTP methods use normal HTTP semantics.
+request shape/version, envelope, ID, and signature; for `POST /events`, if the
+verified ID is already stored locally return `200 already_stored`, otherwise
+validate implemented kind and then local policy. For multiple request defects
+use the first encountered in that order. Unknown routes and unsupported HTTP
+methods use normal HTTP semantics.
 
 ```json
 {
@@ -644,10 +663,12 @@ Before accepting this MIP, implementations must demonstrate:
 - AND/OR, typed equality, missing versus null, and inclusive/exclusive time bounds.
 - Explicit rejection of unsupported filters, kinds in current view, and lookup.
 - Local-only reads without explicit lookup.
-- Current selection before filtering, conflicts, withdrawal, and retention loss.
-- Cursor binding, expiry, empty batches, and concurrent arrivals.
+- Current selection before filtering, conflicts, withdrawal, retention loss,
+  and orphan tombstone reclamation without resurrecting retained older editions.
+- Cursor binding (with `limit` free to vary), expiry, empty batches, and
+  concurrent arrivals.
 - Late old events visible to sync despite being missed by raw pagination.
-- Identical results and cursor meanings through both HTTP method forms.
+- `response_bytes` overhead invariant with no infinite-loop poison pills.
 
 ## Relay Indexing
 

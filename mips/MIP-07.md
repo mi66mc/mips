@@ -45,12 +45,24 @@ describes IP visibility and user-selected VPN/proxy use.
 ### Receiving relays and recipient identity
 
 The recipient publishes receiving information and encryption-key material
-authenticated by the intended identity. The exact announcement schema and
-update rules remain open.
+authenticated by the intended identity (using a dedicated MIP-07 domain
+separator for any non-event cryptographic signatures). The exact announcement
+schema and update rules remain open.
+
+Discovering where a recipient publishes their receiving relays and prekeys
+cannot rely on blind global gossip: senders SHOULD obtain initial relay hints
+from the recipient's shared contact link/QR code or a signed user relay list
+(MIP-06) before querying for the recipient's setup event.
 
 A sending app attempts normal `POST /events` submission to at least one relay
 the recipient says they monitor; it does not rely exclusively on random
 propagation reaching an arbitrary destination.
+
+HTTP polling via `POST /events/sync` suffices for asynchronous offline
+retrieval, but low-latency interactive messaging requires an optional push
+notification transport (such as Server-Sent Events or WebSockets), to be
+specified as a separate transport extension to MIP-03 rather than complicating
+the polling core.
 
 The sender must establish which identity belongs to the intended person.
 A valid signature from an unknown key is not proof that it belongs to “Ana.”
@@ -120,9 +132,18 @@ Repeated transport delivery does not authorize repeated application processing.
 Event ID deduplication is useful but cannot replace cryptographic replay rules.
 
 History backup and restoration belong to applications; MIP-08 gives guidance.
-Restoring a stale live ratchet into two active devices can break its security
-assumptions. Session reinitialization and concurrent message-session behavior
-still need rules in this MIP, without adding a protocol device-identity service.
+Double Ratchet is a stateful 1-to-1 session protocol between specific
+endpoints: sharing one live ratchet state across multiple active devices (or
+restoring stale state onto a second active device) breaks forward secrecy and
+desynchronizes message keys.
+
+Supporting multiple devices under one `signer` identity therefore requires
+**per-device messaging subkeys and prekeys signed by `signer`** inside the
+MIP-07 setup announcement (so senders establish separate sessions per active
+device, or fan out encrypted payloads per device), without adding a global
+device-identity registry to the core MIP-01 event envelope. Session
+reinitialization and multi-device fan-out rules must be finalized in this MIP
+before production deployment.
 
 ## Canonical Examples
 
@@ -186,7 +207,10 @@ prevent spam, traffic analysis, or all attacks against endpoints.
 ## Open Decisions
 
 Choose and review the exact key-agreement/ratchet composition, algorithms,
-encodings, identity bindings, associated authenticated data, setup-event
-schema, announcement update rules, and kind allocations. Define prekey validity
-and grace, replay identifiers, skipped-key bounds, crash-safe state transitions,
-reinitialization, and multi-device behavior before implementing production DMs.
+domain separators, encodings, identity bindings, associated authenticated data,
+setup-event schema, per-device subkey/prekey announcements, and kind
+allocations. Coordinate recipient discovery with MIP-06 user relay lists and
+define an optional low-latency push transport extension outside MIP-03 core
+polling. Define prekey validity and grace, replay identifiers, skipped-key
+bounds, crash-safe state transitions, reinitialization, and multi-device
+fan-out before implementing production DMs.

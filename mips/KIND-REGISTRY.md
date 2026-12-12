@@ -30,8 +30,9 @@ core profile. Reintroducing their behavior requires a reviewed MIP.
 | Area | Owning draft | Remaining prerequisite |
 | --- | --- | --- |
 | Public signed relay announcements | [MIP-06](MIP-06.md) | Wire fields, identity/address binding, validity, updates. |
-| Private-message initialization and receiving information | [MIP-07](MIP-07.md) | Cryptographic profile and announcement formats. |
-| Encrypted messages | [MIP-07](MIP-07.md) | Full packet format and session rules. |
+| Signed user relay lists (outbox/inbox hints) | [MIP-06](MIP-06.md) | Wire fields, update ordering, privacy boundaries. |
+| Private-message initialization, per-device subkeys, and receiving info | [MIP-07](MIP-07.md) | Cryptographic profile, device-subkey binding, and announcement formats. |
+| Encrypted messages | [MIP-07](MIP-07.md) | Full packet format, multi-device fan-out, and session rules. |
 
 An unassigned or unsupported number has no semantics a receiver may infer.
 A structurally and cryptographically valid event of such a kind may still be

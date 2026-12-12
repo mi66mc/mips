@@ -36,8 +36,6 @@ or complete private-message cryptographic suite is claimed.
 
 The [kind registry](KIND-REGISTRY.md) distinguishes active draft reservations
 from historical reservations and unassigned future kinds.
-The [Portuguese architecture overview](../ARCHITECTURE-DRAFT.md) explains the
-decisions and records which additional choices this rewrite made explicit.
 
 ## Structure and review
 

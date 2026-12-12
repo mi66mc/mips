@@ -53,8 +53,9 @@ secrets from the signing key where appropriate.
 
 Restoring stale live message-session state on multiple active devices can
 break the session's security assumptions. Apps should coordinate with the
-eventual MIP-07 session rules and establish fresh sessions where needed.
-Murm does not expose an endpoint to upload private keys to a relay.
+eventual MIP-07 per-device subkey and session rules and establish fresh
+sessions per device rather than cloning live ratchet state. Murm does not
+expose an endpoint to upload private keys to a relay.
 
 An application with access to a secret or plaintext can leak it.
 Compatibility does not certify app honesty or require all apps to implement
@@ -92,6 +93,10 @@ not an unresolved blocker for publication-protocol implementation.
 ## Security Considerations
 
 An identity backup can restore control after loss but cannot exclude an attacker
-who also has the secret. A readable history backup can expose old messages even
-when the live session erased earlier keys. Users and applications choose how
-to balance recoverability and exposure.
+who also has the secret. Because version 1 has no protocol-level key
+revocation, theft of the signing key allows an attacker to publish forged
+events and withdraw existing MIP-04 publications indefinitely; key rotation or
+delegation would require a future extension or envelope version. A readable
+history backup can expose old messages even when the live session erased
+earlier keys. Users and applications choose how to balance recoverability and
+exposure.

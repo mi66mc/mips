@@ -71,10 +71,10 @@ A directly contacted relay sees the connecting IP. Users who want a different
 network origin can choose a VPN or proxy; the core does not promise anonymity.
 
 When a client offers a proxy mode, it must honor that choice for all relevant
-traffic: relay requests, contact discovery, alternate addresses, and associated
-network lookups. It must not silently fall back to a direct connection.
-Remote media and other external fetches must not bypass the user's privacy
-setting.
+traffic: relay requests, contact discovery, alternate addresses, any future
+push-transport connections, and associated network lookups. It must not
+silently fall back to a direct connection. Remote media and other external
+fetches must not bypass the user's privacy setting.
 
 VPN/proxy use changes trust and connectivity, not signed-event validity.
 It does not guarantee anonymity or successful access under every block.

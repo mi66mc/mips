@@ -24,17 +24,20 @@ application to implement every feature or trust a relay's assertions.
 
 A baseline relay is intended to offer:
 
-- MIP-01 envelope verification and MIP-02 hashing/signatures.
-- MIP-03 single-event submission, local exact retrieval, local filtered query,
-  incremental sync, and capability discovery.
-- The HTTP QUERY and POST query/sync alternatives with equal semantics.
+- MIP-01 envelope verification (integer-only JSON numbers, strict parsing) and
+  MIP-02 domain-separated hashing/signatures.
+- MIP-03 single-event submission, local exact retrieval, local filtered query
+  (`POST /events/query`), incremental sync (`POST /events/sync`), and
+  capability discovery.
 - MIP-06 relay contacts and bounded default propagation of new accepted events.
 - Explicit policy and overload refusals without redefining signature validity.
 - No protocol registration, login, password, session, JWT, or API key.
 
-MIP-04 publications and MIP-07 private messages are separate features.
-MIP-08 gives non-normative application portability guidance.
-No fixed set of four social kinds is mandatory in the generic core.
+Version 1 prioritizes verifiable public publications (`MIP-04`) where HTTP
+polling and single-key identities fit cleanly. Private messaging (`MIP-07`) is
+a separate higher-level track with its own per-device subkey and optional
+push-transport requirements. MIP-08 gives non-normative application portability
+guidance. No fixed set of four social kinds is mandatory in the generic core.
 A relay can support a kind without requiring every client to render it.
 
 Current-view kinds and assisted lookup are separately advertised capabilities.
@@ -48,9 +51,10 @@ metadata/body validation from MIP-04. It MUST support:
 
 - `GET /info` with the complete MIP-03 fields, policy, and error formats.
 - `POST /events` and local `GET /events/{id}` with persistent storage.
-- QUERY/POST query and sync alternatives with identical semantics.
+- `POST /events/query` and `POST /events/sync` with live keyset pagination.
 - Kind `1`, all five MIP-04 header filters, and `view: current` for that kind.
-- Durable admission order, retention deadlines, and publication high-water state.
+- Durable admission order, retention deadlines, and bounded publication
+  high-water state with orphan tombstone reclamation.
 - Automatic bounded propagation to manually configured peers using POST.
 - Replay and recovery through sync after disconnect or ordinary process restart.
 
@@ -68,19 +72,20 @@ tests. Other deployments use HTTPS. Fixed test peers are not signed discovery.
 The prototype CLI imports a user-supplied signing key or uses a disposable
 locally generated test key. It signs locally and never submits the secret to
 the relay. Its article commands create, edit, withdraw, publish, fetch, query,
-and sync. It can save/display Markdown source; rendering Pandoc bibliography
-and selecting a citation style are not needed to test signed article transport.
+and sync. It can save/display Markdown source; rendering rich formatting and
+citations is not required to test signed article transport.
 
-Non-normative reference implementation choice: TypeScript on Node.js, SQLite
-for persistent relay data, and a command-line client. The protocol does not
-require those tools. Use two instances of the same relay and two separate
-client directories for local tests; shared code alone does not demonstrate
-independent-implementation interoperability.
+The protocol does not prescribe an implementation language or storage engine.
+Use two separate relay instances and two separate client directories for local
+tests; shared code alone does not demonstrate independent-implementation
+interoperability.
 
 Suggested starting configuration is the MIP-03 complete example. Test scripts
-may use shorter retention/cursor windows if `/info` advertises the actual values.
-Use a configurable finite publication-state budget and stop admitting new
-publication identities when that budget is exhausted.
+may use shorter retention/tombstone/cursor windows if `/info` advertises the
+actual values. Use a configurable finite `publication_states` budget, reclaim
+orphan tombstones without retained lower revisions before rejecting new works,
+and reject new publications with `limit_exceeded` only when all slots hold
+active publications with retained lower revisions.
 
 ### First acceptance scenarios
 
@@ -91,12 +96,16 @@ publication identities when that budget is exhausted.
 3. Publish edits, concurrent equal revisions, withdrawal, and restoration;
    resolve by revision then ID, with selection before result filters.
 4. Expire the preferred body while retaining an older edition: raw retrieval
-   can return history, but current view cannot resurrect the older edition.
+   can return history, but current view cannot resurrect the older edition;
+   once no older edition remains and the tombstone expires, verify orphan
+   high-water state reclamation without permanently blocking new publications.
 5. Import a timestamp-old event late; sync must find it by admission order.
-6. Disconnect/restart a relay, replay a batch, resume a persisted cursor, and
-   explicitly reject expired or wrong-filter cursors.
-7. Exercise kind/byte/filter/snapshot limits, fixed-window rate limits, and
-   storage refusal before acknowledgement.
+6. Disconnect/restart a relay, replay a batch, resume a persisted cursor, change
+   `limit` across query pages, and explicitly reject expired or wrong-filter
+   cursors.
+7. Exercise kind/byte/filter/active-state limits, per-IP and global fixed-window
+   rate limits, `response_bytes` invariants, and storage refusal before
+   acknowledgement.
 
 Measure publication/query/sync latency, validation cost, disk growth, memory,
 and replication requests after correctness scenarios work. Record workload,
@@ -150,14 +159,14 @@ settle the identity scope for the experimental profile.
 
 | Area | Written behavior | Still blocks acceptance |
 | --- | --- | --- |
-| Event envelope and signatures | Eight fields, object-based JCS hash, raw-digest Ed25519. | Cross-library edge-case verification and complete resource policy. |
-| HTTP | Complete test-profile capabilities, errors, retention, query, and sync. | Exercise restart, eviction, concurrent updates, and optional lookup behavior. |
-| Publications | Complete revisions, Pandoc source, bounded metadata, durable anti-rollback state. | Full Markdown rendering profile and stable link syntax. |
-| Relay network | Best-effort propagation, contacts, bounded lookup, recovery. | Announcement wire schema, key/address authentication, allocations. |
-| Private messages | Double Ratchet, proposed asynchronous setup, visible sender and recipient. | Authenticated session setup, complete reviewed cryptographic profile, and wire format. |
+| Event envelope and signatures | Eight fields, integer-only JCS hash, domain-separated RFC 8032 Ed25519. | Cross-language strict-JSON and rejection test vectors across independent implementations. |
+| HTTP | POST-only query/sync, live keyset `view: current`, bounded tombstones, errors, rate limits. | Exercise restart, eviction, concurrent updates, and optional lookup behavior. |
+| Publications | Complete revisions, CommonMark + extensions, structured `header.references`, bounded anti-rollback state. | Inline citation fallback details, math subset bounds, and stable link URI syntax. |
+| Relay network | Best-effort propagation, contacts, bounded lookup, recovery, outbox/inbox direction. | Relay-announcement and user relay-list wire schemas, key/address binding, allocations. |
+| Private messages | Double Ratchet, reusable prekeys, visible sender/recipient, per-device subkeys & push transport identified. | Authenticated session setup, device-subkey schema, push transport extension, reviewed crypto suite, and wire format. |
 | Portability | Same key across apps; recommendations for history and secrets. | Application-layer formats, outside protocol acceptance. |
 | Blocking resistance | Cached contacts, alternate relays/addresses, proxy policy. | Concrete stronger transports and evaluation. |
-| Identity | Exactly the signing public key. | Custody, recovery, and device management are application responsibilities. |
+| Identity | Single signing key in v1 (no protocol revocation). | Custody/recovery belong to apps; key rotation/delegation is future extension work. |
 
 “Draft” is not a security certification. Applications must identify any
 experimental choices they add instead of presenting private extensions as a

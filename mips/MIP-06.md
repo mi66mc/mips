@@ -4,8 +4,9 @@ Status: `draft`
 
 ## Kind Allocation
 
-Signed relay announcements need a kind owned by this MIP. No number is allocated
-until its wire schema and endpoint-authentication rules are complete.
+Signed relay announcements and signed user relay lists (outbox/inbox hints)
+need kinds owned by this MIP. No numbers are allocated until their wire schemas
+and endpoint-authentication rules are complete.
 See [KIND-REGISTRY.md](KIND-REGISTRY.md).
 
 ## Abstract
@@ -52,6 +53,28 @@ many keys do not prove many independent operators.
 
 Discovering a relay is not discovering an event. Announcements MUST NOT be
 treated as proof of stored content.
+
+### Author and inbox relay discovery
+
+Blind peer-to-peer propagation alone does not guarantee that a reader's relay
+will receive a given author's articles or a recipient's MIP-07 setup material.
+Without knowing which relays a signer uses, clients face a discovery gap when
+relays are partitioned or drop events under queue/storage pressure.
+
+To bridge this without introducing a global DHT or central directory, this MIP
+reserves architectural space for two complementary mechanisms:
+
+1. **Signed user relay lists (outbox/inbox hints):** a future signed event kind
+   in which a `signer` declares preferred publication relays (where readers can
+   query their works) and receiving relays (where senders should post MIP-07
+   messages or where setup material is published).
+2. **Relay hints in shared references:** contact links, publication links, and
+   QR codes SHOULD carry optional untrusted relay URL hints alongside the
+   `signer` public key so a fresh client has an immediate starting point before
+   verifying signed relay lists.
+
+Relay lists and hints are advisory starting points, not availability proofs.
+Clients still verify every fetched event independently against its `signer`.
 
 ### Default propagation
 
@@ -202,11 +225,18 @@ Replication does not guarantee permanence. An operator can censor its own
 storage and responses. Network diversity only helps when a reachable copy
 actually exists.
 
+Unfiltered flooding propagation amplifies spam across the network: one large
+event accepted by a single relay can fan out to many peers and exhaust queues
+or storage. Relays SHOULD combine per-peer outbound bandwidth/event budgets with
+policy-filtered propagation (for example, restricting propagated kinds, sizes,
+or peer sets) rather than blindly forwarding every accepted event everywhere.
+
 ## Open Decisions
 
-Assign the announcement kind and finalize its fields, response container,
-endpoint/key authentication, expiry, supersession, and anti-rollback rules.
-MIP-03 defines propagation policy descriptors, retryable failures, full-queue
-behavior, and sync rejection handling for the initial experimental profile.
-Complete lookup incomplete/not-found responses and safe address handling for
-automatic discovery. The first two-relay test uses manually configured peers.
+Assign the announcement and user relay-list kinds and finalize their fields,
+response container, endpoint/key authentication (with distinct MIP-02 domain
+separation), expiry, supersession, and anti-rollback rules. MIP-03 defines
+propagation policy descriptors, retryable failures, full-queue behavior, and
+sync rejection handling for the initial experimental profile. Complete lookup
+incomplete/not-found responses and safe address handling for automatic
+discovery. The first two-relay test uses manually configured peers.
