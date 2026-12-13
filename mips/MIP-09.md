@@ -111,11 +111,14 @@ In addition to network routing, privacy-hardened clients SHOULD enforce:
   one's own `signer`) and event publication on the same circuit.
 - **No automatic external media fetches:** never auto-load remote images,
   fonts, or linked media referenced in MIP-04 articles without explicit user
-  consent, as external hosts observe the reader's IP directly.
+  consent, as external hosts observe the reader's IP directly. Prefer future
+  SHA-256 content-addressed media attachments (MIP-04, MIP-06) when available.
 - **Bridge-secret hygiene:** never log, export in telemetry, or rebroadcast
   `stealth-https` capability paths or `private_bridge` credentials.
-- **Optional timestamp coarsening:** high-risk clients MAY round `created_at`
-  (for example, to 10-minute boundaries) to reduce publication-time correlation.
+- **Optional timestamp coarsening and submission jitter:** high-risk clients
+  MAY round `created_at` (for example, to 10-minute boundaries) and add bounded
+  random delay jitter before submitting events so passive observers cannot
+  easily correlate exact payload sizes and timestamps across network edges.
 
 VPN, proxy, OHTTP, or Tor use changes trust and connectivity, not signed-event
 validity. None guarantees absolute anonymity against every adversary.
@@ -134,6 +137,11 @@ minimize forensically recoverable metadata:
 - **Stateless ephemeral bridges:** run disposable `stealth-https` entry bridges
   without persistent storage (RAM-only config/process) so seizing a bridge host
   yields no user IP history and no `.onion` core relay IP or location.
+- **Strict outbound Tor routing for `.onion`-only cores:** route 100% of
+  outbound propagation, peer sync, and lookup connections through Tor, never
+  make direct clearnet TCP/DNS connections, never follow HTTP `3xx` redirects,
+  and add bounded random propagation delay jitter when forwarding from `.onion`
+  to clearnet peers to reduce payload-size timing correlation.
 - **Tor rendezvous PoW:** enable Tor Onion Service PoW defenses (Tor Proposal
   327) on `.onion` relays rather than relying on `scope: "ip"` HTTP limits.
 

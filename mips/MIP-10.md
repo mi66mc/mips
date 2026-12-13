@@ -96,8 +96,11 @@ the compromised device published `MAX_SAFE_INTEGER`.
 If a device is lost, compromised, or confiscated:
 
 1. The user retrieves the offline `master` key and publishes a signed
-   `revocation` event referencing `revoked_delegation` (`delegation_id`) and/or
-   `revoked_delegate` (`device` public key).
+   `revocation` event referencing:
+   - `revoked_delegation`: revokes only that specific `delegation_id`; and/or
+   - `revoked_delegate`: permanently revokes that `device` public key under
+     `master` (any subsequent `delegation` granting authority to that same
+     compromised `device` key MUST be ignored).
 2. MIP-10-aware relays and clients stop attributing events from the revoked
    device/delegation to `master`, exclude its revisions from current preference
    selection, and recompute preferred revisions from remaining non-revoked
@@ -106,6 +109,31 @@ If a device is lost, compromised, or confiscated:
    `master`) and publishes a clean valid revision (higher than any non-revoked
    revision) for any publication that needs restoration or updates—never blocked
    by extreme revision numbers forged by the revoked device.
+
+### Discovering delegated events and out-of-order arrival
+
+Because MIP-03 `signers` filters match top-level `event.signer` (which is
+`device`, not `master`), querying `signers: [master]` alone will not return
+events signed by delegated devices.
+
+A MIP-10-aware client following `master` therefore resolves authorship in two
+steps that work **even on relays without MIP-10 support**:
+
+1. Query/sync `signers: [master]` for `delegation` and `revocation` events to
+   determine the set of active (non-revoked) `delegate` keys.
+2. Query/sync `signers: [master, device-1, device-2, ...]` for application
+   kinds (such as kind `1`) and resolve logical publication authorship locally.
+
+Because Murm events can arrive in any order:
+
+- **Delegated event arrives before `delegation`:** a verifier MUST NOT
+  attribute the event to `master` until the referenced `delegation` event is
+  obtained and verified. Nodes may store the event under `signer = device` per
+  local policy and re-attribute it once `delegation` arrives.
+- **`revocation` arrives before (or after eviction of) `delegation`:** nodes
+  MUST persist the revocation record regardless of whether the referenced
+  `delegation` is currently stored, so a later arrival of that `delegation`
+  cannot reactivate a revoked grant or key.
 
 ### Cryptographic limits (no global clock)
 

@@ -130,6 +130,12 @@ citation formatting SHOULD degrade gracefully by displaying the readable source
 text. Relays validate the signed string and bounded metadata; they do not
 render articles.
 
+Because external image and media URLs leak reader IPs to third-party hosts
+(MIP-09), self-contained media and evidentiary attachments (such as photos or
+documents) are intended to use future SHA-256 content-addressed blob references
+transportable over relays, `.onion` links, and `.murm` bundles rather than
+untrusted external image hosts.
+
 ### Preferred revision and conflicts
 
 Among valid events for the same publication:

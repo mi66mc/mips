@@ -73,7 +73,11 @@ it in minutes.
 service on the **same server** under the same publicly announced relay key
 links the `.onion` address to the server's clearnet IP (and enables traffic
 correlation). Operators requiring location anonymity MUST keep core relays
-`.onion`-only and place clearnet bridges on separate hosts.
+`.onion`-only and place clearnet bridges on separate hosts. Furthermore, a
+**`.onion`-only core relay MUST route 100% of outbound peer traffic**
+(propagation, peer sync, and lookup) through Tor and MUST NEVER initiate direct
+clearnet TCP or DNS connections—otherwise any peer advertising a clearnet URL
+immediately learns the core relay's real IP address.
 
 Private contacts and `private_bridge` credentials imported manually (via QR
 code, file, or direct invite) MUST NEVER be broadcast in `GET /relays` or
@@ -289,11 +293,12 @@ a relay's mere presence in another relay's contact list.
 
 ## Security Considerations
 
-Peers and imported addresses are untrusted. Automatic connections must defend
-against server-side request forgery, unsafe schemes, credential-bearing URLs,
-redirects into private services, and DNS changes that bypass address checks.
-Exact permitted-address and redirect rules must be fixed before accepting the
-announcement profile.
+Peers and imported addresses are untrusted. Automatic connections (propagation,
+peer sync, and lookup) MUST NOT follow HTTP `3xx` redirects (preventing both
+SSRF into private networks and `.onion`-to-clearnet deanonymization redirects),
+and must defend against unsafe schemes, credential-bearing URLs, and DNS
+rebinding into private address ranges. Exact permitted-address rules must be
+fixed before accepting the announcement profile.
 
 A contact source can supply many relays under one controller and isolate a
 client's view. Key counts are not independence proofs. Discovery, propagation,
@@ -316,8 +321,9 @@ multi-transport endpoint schema (`https`, `onion`, `stealth-https`, `ohttp`),
 response container, endpoint/key authentication (with distinct MIP-02 domain
 separation), expiry, supersession, and anti-rollback rules. Finalize an
 optional range-based set reconciliation wire format for post-blackout and
-offline sync. MIP-03 defines propagation policy descriptors, retryable
-failures, full-queue behavior, and sync rejection handling for the initial
-experimental profile. Complete lookup incomplete/not-found responses and safe
-address handling for automatic discovery. The first two-relay test uses
-manually configured peers.
+offline sync, and explore SHA-256 content-addressed binary/media blob exchange
+for self-contained evidence without external URL leaks. MIP-03 defines
+propagation policy descriptors, retryable failures, full-queue behavior, and
+sync rejection handling for the initial experimental profile. Complete lookup
+incomplete/not-found responses and safe address handling for automatic
+discovery. The first two-relay test uses manually configured peers.

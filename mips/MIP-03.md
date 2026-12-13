@@ -37,7 +37,10 @@ operation. The body of `POST /events` is the event itself, not a batch wrapper.
 
 Request bodies and successful JSON responses use UTF-8 and
 `Content-Type: application/json`. JSON input follows MIP-01. Implementations
-bound compressed input, decompressed bytes, parse depth, and response size.
+MUST reject unsupported `Content-Encoding` values and enforce streaming
+decompressed-byte limits (cutting off decompression at `request_bytes` rather
+than buffering unbounded compressed input) alongside parse depth and response
+size limits.
 
 Query, synchronization, filter, and condition request objects are closed:
 unknown members are rejected. Response metadata is extensible; clients may
@@ -251,12 +254,22 @@ relay may dynamically request under spam load or on shared anonymous exits.
 When an incoming `POST /events` event does not meet the current difficulty,
 return `422 pow_required` with `"required_bits"`, and optionally a short-lived
 relay-bound `"challenge"` (16–128 ASCII chars `[A-Za-z0-9._~-]+`) and
-`"challenge_expires_at"` (Unix seconds). The submitter can then satisfy PoW
-either by mining a newly signed event with `header.pow` (portable across
-relays) **or** by retrying the exact same signed event with the HTTP header
-`Murm-Pow: <challenge>:<nonce>` verified under MIP-02's `murm-pow-v1`
-submission hash (enabling third-party `.murm` carriers and propagating peer
-relays to pay PoW without the signer's private key).
+`"challenge_expires_at"` (Unix seconds). Relays SHOULD construct `challenge` as
+a **stateless HMAC-authenticated token** (binding `expires_at`, `required_bits`,
+and a random salt under an in-memory rotating secret) so issuing `422
+pow_required` allocates zero per-challenge server state and cannot be abused
+for RAM exhaustion.
+
+The submitter can satisfy PoW either by mining a newly signed event with
+`header.pow` (portable across relays) **or** by retrying the exact same signed
+event with the HTTP header `Murm-Pow: <challenge>:<nonce>` verified under
+MIP-02's `murm-pow-v1` submission hash (enabling third-party `.murm` carriers
+and propagating peer relays to pay PoW without the signer's private key).
+Submission PoW MUST satisfy at least the higher of the challenge's bound
+difficulty and the relay's current requirement. A syntactically malformed
+`Murm-Pow` header returns `400 invalid_request`; an expired, forged, or
+insufficient-difficulty `Murm-Pow` returns `422 pow_required` with a fresh
+`challenge`.
 
 Return `429 rate_limited` with `Retry-After` in seconds until the blocking
 window resets. If multiple rules block, use the longest applicable delay.
@@ -373,9 +386,14 @@ The default request performs no network search. `lookup=true` explicitly asks
 for MIP-06 bounded lookup if enabled. Disabled lookup returns an explicit error,
 not a silent local-only answer. Queries and sync never acquire lookup behavior.
 
-Exact copies may be cached and verified locally. Neither an old cached copy nor
-a successful fetch proves present relay retention or the current state of a
-publication.
+Exact copies may be cached and verified locally. Because an event addressed by
+`GET /events/{id}` is immutable, relays MAY emit `ETag: "<id>"` and
+`Cache-Control` (up to `immutable` bounded by `retain_until`) on `200`
+responses to reduce load on `.onion` origins behind bridges or caches.
+Dynamic responses (`GET /info`, `POST /events/query`, `POST /events/sync`) and
+stealth-bridge responses SHOULD emit `Cache-Control: no-store`. Neither an old
+cached copy nor a successful fetch proves present relay retention or the
+current state of a publication.
 
 ### Query shape
 
@@ -740,6 +758,11 @@ Before accepting this MIP, implementations must demonstrate:
   concurrent arrivals.
 - Late old events visible to sync despite being missed by raw pagination.
 - `response_bytes` overhead invariant with no infinite-loop poison pills.
+- Malformed `header.pow` rejection (`422 invalid_event`), `422 pow_required`
+  with stateless `Murm-Pow` challenge verification, and malformed `Murm-Pow`
+  rejection (`400 invalid_request`).
+- Stealth-bridge active-probe isolation (no `urn:murm:problem:*` leakage on
+  any unprefixed path or method).
 
 ## Relay Indexing
 

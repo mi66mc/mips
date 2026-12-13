@@ -168,6 +168,24 @@ Formatting whitespace and object member order do not change the ID. Changing
 a string, an array's order, or any signed metadata generally changes the ID.
 Semantically equivalent JSON serializations need not have identical wire bytes.
 
+### Submission Proof-of-Work example
+
+Using the event `raw_id` above (`94570837...`), `challenge = "example-challenge-01"`,
+and `nonce = "7082"` (sent as `Murm-Pow: example-challenge-01:7082`):
+
+Submission input (70 bytes, hex):
+
+```text
+6d75726d2d706f772d7631006578616d706c652d6368616c6c656e67652d303100945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e37907910037303832
+```
+
+Submission SHA-256 hash (`leading_zero_bits = 17`, since `0x00, 0x00, 0x5e`
+begins with `00000000 00000000 0`):
+
+```text
+00005e940d48d31a69ea545f9b5d7d014405b279d8501255b090c56135836a87
+```
+
 ## Validation
 
 1. Validate MIP-01 input and field constraints.
