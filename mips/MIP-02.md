@@ -85,6 +85,28 @@ prime-order-subgroup rejection for `A` or `R` points: because `signature` is
 excluded from `id`, signature malleability cannot change an event's identity or
 split storage deduplication.
 
+### Optional Proof-of-Work
+
+When a relay's admission policy requests Proof-of-Work (MIP-03), difficulty is
+measured as `leading_zero_bits(raw_id)`: the number of consecutive `0` bits
+starting from the most significant bit of `raw_id[0]` through `raw_id[31]`
+(range `0..256`). For example, a digest beginning with bytes `0x00, 0x0f` has
+12 leading zero bits (`00000000 00001111`), and `0x00, 0x00, 0x7f` has 17.
+
+To satisfy a required difficulty `N > 0`:
+
+1. `header.pow` MUST be present with a valid `nonce` (`1–64` ASCII characters
+   matching `[A-Za-z0-9._~-]{1,64}`) and integer `target_bits` (`1 <= target_bits <= 256`)
+   such that `target_bits >= N` (preventing accidental zero bits from being
+   mistaken for committed work).
+2. `leading_zero_bits(raw_id) >= N`.
+
+Because `header.pow` is inside `header`, changing `nonce` changes `raw_id`
+without modifying the eight-field envelope or signing rules. Proof-of-Work is
+strictly a local admission policy (layer 4): an event without `header.pow` or
+with fewer bits than a particular relay requires remains cryptographically
+valid everywhere.
+
 ## Canonical Examples
 
 The MIP-01 example has this exact canonical unsigned JSON, with no trailing

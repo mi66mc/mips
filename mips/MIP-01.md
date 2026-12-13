@@ -111,6 +111,28 @@ Unknown or unsupported kinds MAY be stored opaquely according to relay policy,
 after envelope, ID, and signature verification. A relay MUST NOT describe such
 storage as semantic validation or silently infer semantics from kind numbers.
 
+### Optional reserved header conventions
+
+Without adding universal top-level envelope fields, version 1 reserves two
+optional conventions inside `header` so kind MIPs do not repurpose them for
+unrelated meanings:
+
+- `header.pow`: optional Proof-of-Work metadata for permissionless relay
+  anti-spam (defined in MIP-02 and MIP-03):
+
+  ```ts
+  type EventPow = {
+    nonce: string       // 1-64 ASCII chars matching [A-Za-z0-9._~-]{1,64}
+    target_bits: number // integer in 1..256 declaring intended difficulty
+  }
+  ```
+
+  Events omit `header.pow` when no PoW is needed.
+- `header.delegation`: optional 64-character lowercase hexadecimal event ID
+  reserved by MIP-10 for delegated signing. Implementations that do not support
+  MIP-10 treat `signer` directly as the signing identity without granting
+  authority over any other key.
+
 ### Immutability and local state
 
 All of `header` and `content` participate in the hash. Removing an unknown

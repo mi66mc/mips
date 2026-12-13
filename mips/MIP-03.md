@@ -49,6 +49,26 @@ Optional low-latency push transports (such as Server-Sent Events or WebSockets)
 may be specified later as separate transport extensions without changing these
 polling semantics.
 
+### Transport binding, stealth paths, `.onion`, and OHTTP
+
+The HTTP operations above are transport-agnostic:
+
+- **HTTPS:** standard transport for public clearnet relays and bridges.
+- **Tor v3 `.onion`:** plain HTTP inside a Tor v3 onion circuit is valid
+  because Tor v3 natively provides end-to-end encryption and Ed25519 service
+  authentication without public DNS or TLS certificates.
+- **Stealth / bridge capability paths:** a relay or private bridge hardened
+  against active probing (MIP-06, MIP-09) MAY mount all endpoints under a
+  secret operator-chosen path prefix (for example `/<bridge-secret>/events` and
+  `/<bridge-secret>/info`). Probes to unprefixed `/` or `/info` return an
+  innocuous decoy response or `404` so censors cannot fingerprint the host.
+  A bridge secret hides the service from network probes; it is not a user
+  account or identity token.
+- **Oblivious HTTP (OHTTP, RFC 9458):** clients and relays MAY carry any MIP-03
+  request and response inside OHTTP (`message/ohttp-req` / `message/ohttp-res`)
+  through a neutral gateway so the gateway observes the client IP while the
+  relay observes only the Murm request.
+
 Browser-facing relays need appropriate CORS configuration for the methods and
 headers they offer. Additional standard HTTP methods do not alter Murm semantics.
 
@@ -110,6 +130,10 @@ The numbers are configurable relay policy, not universal protocol constants.
     {"operation": "sync", "scope": "ip", "requests": 60, "window_seconds": 60},
     {"operation": "sync", "scope": "global", "requests": 600, "window_seconds": 60}
   ],
+  "pow": {
+    "default_min_bits": 0,
+    "max_required_bits": 24
+  },
   "policies": {
     "early_removal": ["policy", "legal"],
     "description": "Public articles; local storage and bounded peer propagation."
@@ -204,6 +228,18 @@ An omitted operation has no fixed advertised request quota; aggregate overload
 controls still apply. `ip` means the connection's source IP, not an arbitrary
 caller-supplied forwarding header. A deployment may use a trusted reverse
 proxy to establish that IP. IP limits do not identify people or introduce login.
+Because clients using Tor, VPNs, OHTTP gateways, or shared bridges often share
+source IPs, relays accepting anonymous traffic SHOULD rely on optional
+Proof-of-Work (`pow`) alongside aggregate budgets instead of aggressive per-IP
+blocks alone.
+
+`pow` advertises optional Proof-of-Work policy under MIP-02: `default_min_bits`
+is an integer in `0..64` (`0` means no PoW required under normal load), and
+`max_required_bits` (`>= default_min_bits`, `0..64`) bounds the difficulty the
+relay may dynamically request under spam load or on shared anonymous exits.
+When an incoming `POST /events` event does not meet the current difficulty,
+return `422 pow_required` with `"required_bits"` so the client can mine a
+conforming event (with `header.pow`) and resubmit.
 
 Return `429 rate_limited` with `Retry-After` in seconds until the blocking
 window resets. If multiple rules block, use the longest applicable delay.
@@ -563,6 +599,7 @@ The problem type is `urn:murm:problem:<code>`.
 | `content_too_large` | 413 | Body or event exceeds advertised decoded byte limit. |
 | `unsupported_media_type` | 415 | Request body media type is absent or unsupported. |
 | `not_found` | 404 | Valid exact ID is unavailable locally. |
+| `pow_required` | 422 | Event does not meet the relay's current PoW `required_bits`. |
 | `policy_rejected` | 403 | Local policy refuses otherwise valid data or access. |
 | `rate_limited` | 429 | Advertised request window exhausted. |
 | `temporarily_unavailable` | 503 | Storage, capacity, or other transient failure. |
@@ -573,9 +610,11 @@ controls may reject before parsing. Otherwise validate media type, JSON,
 request shape/version, envelope, ID, and signature; for `POST /events`, if the
 verified ID is already stored and locally servable (not past
 `max_retention_seconds`) return `200 already_stored`, otherwise validate
-implemented kind and then local policy. For multiple request defects use the
-first encountered in that order. Unknown routes and unsupported HTTP methods
-use normal HTTP semantics.
+implemented kind and then local policy (including any active PoW threshold).
+A `422 pow_required` Problem Details body MUST include an integer
+`required_bits` member (`1..64`) stating the difficulty required. For multiple
+request defects use the first encountered in that order. Unknown routes and
+unsupported HTTP methods use normal HTTP semantics.
 
 ```json
 {
@@ -593,10 +632,12 @@ the relay can estimate recovery. No error proves global event absence.
 If the HTTP stack rejects a request before Murm handles it, clients may receive
 a generic HTTP error and must not assume a Problem Details body exists.
 
-Do not impose mandatory login, CAPTCHA, payment, or proof of work in this core.
-Combine per-origin controls with aggregate storage, CPU, request, bandwidth,
-queue, and query-complexity budgets. Keys are cheap to create; IPs can represent
-many people. Neither is a reliable one-person quota.
+Do not impose mandatory login, CAPTCHA, or payment in this core. Optional
+Proof-of-Work (`pow_required`) MAY be used as a permissionless, IP-independent
+anti-spam control under load or on anonymous exits. Combine per-origin controls
+with aggregate storage, CPU, request, bandwidth, queue, and query-complexity
+budgets. Keys are cheap to create; IPs can represent many people. Neither is a
+reliable one-person quota.
 
 ## Canonical Examples
 

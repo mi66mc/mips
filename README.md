@@ -16,10 +16,13 @@ so there is a single source of truth.
 - Signatures verify integrity and control of the signing key, not content truth.
 - Relays can reject, omit, delete, censor, or stop serving data.
 - Local storage confirmation does not prove replication, delivery, or retention.
-- Replaceable relays and apps reduce dependence on one operator.
-- Availability still requires a reachable copy.
-- HTTPS, alternate contacts, and optional user VPN/proxy use do not solve all
-  provider or government blocking.
+- Replaceable relays, `.onion` core relays, disposable stealth bridges, and
+  offline `.murm` bundles reduce dependence on any single operator or ISP.
+- Network anonymization is the client's responsibility (fail-closed Tor, OHTTP,
+  stream isolation, no auto-loaded external media); the protocol ensures zero
+  account metadata and optional Proof-of-Work for shared anonymous exits.
+- Availability still requires a reachable copy, and no transport guarantees
+  anonymity against global passive traffic correlation.
 
 No complete private-messaging cryptographic profile or strong anti-blocking
 transport is claimed yet. See the [readiness table](mips/MIP-05.md#draft-readiness).
@@ -139,7 +142,8 @@ session setup and full packet format remain open.
 | [MIP-06](mips/MIP-06.md) | Relay discovery, propagation, recovery, lookup | `draft` |
 | [MIP-07](mips/MIP-07.md) | Private-message architecture and security requirements | `draft` |
 | [MIP-08](mips/MIP-08.md) | Application portability and key-management guidance | `draft` |
-| [MIP-09](mips/MIP-09.md) | Connectivity, privacy, and blocking resistance | `draft` |
+| [MIP-09](mips/MIP-09.md) | Client anonymization tiers, privacy hygiene, and blocking resistance | `draft` |
+| [MIP-10](mips/MIP-10.md) | Opt-in delegated signing and key revocation (anti-confiscation) | `draft` |
 
 See [KIND-REGISTRY.md](mips/KIND-REGISTRY.md) for draft and historical reservations.
 Kind numbers do not imply behavior by range.

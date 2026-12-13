@@ -93,10 +93,10 @@ not an unresolved blocker for publication-protocol implementation.
 ## Security Considerations
 
 An identity backup can restore control after loss but cannot exclude an attacker
-who also has the secret. Because version 1 has no protocol-level key
-revocation, theft of the signing key allows an attacker to publish forged
-events and withdraw existing MIP-04 publications indefinitely; key rotation or
-delegation would require a future extension or envelope version. A readable
-history backup can expose old messages even when the live session erased
-earlier keys. Users and applications choose how to balance recoverability and
-exposure.
+who also has the secret. In single-key mode (without MIP-10), theft of the
+signing key allows an attacker to publish forged events and withdraw existing
+MIP-04 publications indefinitely; high-risk users concerned about device
+confiscation should look to [MIP-10](MIP-10.md) for offline master keys and
+revocable device keys. A readable history backup can expose old messages even
+when the live session erased earlier keys. Users and applications choose how to
+balance recoverability and exposure.

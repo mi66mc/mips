@@ -23,11 +23,21 @@ the user to direct every replication attempt.
 
 ## Specification
 
-### Relay identity and announcements
+### Relay identity, multi-transport endpoints, and announcements
 
 A relay has a signing identity distinct from its network addresses. A public
 announcement is an ordinary signed event describing its reachable addresses
 and validity. One relay may announce multiple addresses under the same key.
+
+Relay contacts support multiple transport types without changing MIP-01 events
+or MIP-03 request semantics:
+
+| Transport | Addressing model | Typical role |
+| --- | --- | --- |
+| `https` | Standard HTTPS origin (`https://host[:port][/prefix]`) | Public clearnet relay or gateway. |
+| `onion` | Tor v3 56-character Ed25519 `.onion` address (`http://<id>.onion[:port][/prefix]`) | Anonymous core relay (hides host IP and needs no public DNS/TLS). |
+| `stealth-https` | HTTPS origin with an operator-chosen secret capability path prefix (`/<bridge-secret>/...`) | Private anti-active-probing entry bridge. |
+| `ohttp` | Gateway URL plus relay OHTTP key configuration (RFC 9458) | IP-separated HTTP access without full Tor latency. |
 
 `GET /relays` returns public signed relay announcement events, not unsigned
 addresses represented as verified identities. The response container, paging,
@@ -38,8 +48,33 @@ availability, ownership independence, or possession of particular content.
 The future announcement profile must bind the contacted endpoint to that key;
 TLS ownership of a URL alone is not that binding.
 
-Private contacts imported manually MUST NOT be broadcast automatically as
-public advertisements.
+### Core relays vs private stealth bridges
+
+Any public relay list (`GET /relays`) can be enumerated and blocked quickly by
+a state censor. Deployments facing network censorship SHOULD separate **core
+relays** from **private bridges**:
+
+- **`.onion`-only core relays:** host storage and relay-to-relay sync
+  exclusively behind a Tor v3 `.onion` service (no clearnet domain, no open
+  inbound clearnet port, hidden operator IP/location).
+- **Disposable private bridges (`private_bridge`):** run on separate external
+  domains, CDNs, or volunteer hosts using `stealth-https` capability paths and
+  forward requests over Tor to a `.onion` core relay—or run independent relays
+  that synchronize with `.onion` peers via `POST /events/sync` over Tor.
+
+If a censor blocks or seizes a bridge's domain or host, the `.onion` core relay
+remains reachable and unlocated, and a new disposable domain can be pointed at
+it in minutes.
+
+**Operator-anonymity rule:** exposing a public clearnet domain and a `.onion`
+service on the **same server** under the same publicly announced relay key
+links the `.onion` address to the server's clearnet IP (and enables traffic
+correlation). Operators requiring location anonymity MUST keep core relays
+`.onion`-only and place clearnet bridges on separate hosts.
+
+Private contacts and `private_bridge` credentials imported manually (via QR
+code, file, or direct invite) MUST NEVER be broadcast in `GET /relays` or
+public announcements.
 
 ### Bootstrap and discovery
 
@@ -133,6 +168,34 @@ reopen propagation jobs. A receiver may decline data that the source accepts.
 Peer choice, filter scope, polling frequency, concurrency, and traffic budgets
 are local policy. This background activity is independent of user searches.
 
+### Offline `.murm` bundles (delay-tolerant exchange)
+
+Because MIP-01 events are self-contained and independently verifiable, events
+MAY be exchanged completely offline (via Wi-Fi Direct, Bluetooth, USB drives,
+animated QR codes, or files) using the **`.murm` bundle format**:
+
+- File extension: `.murm`; media type: `application/x-murm-bundle+ndjson`.
+- Encoding: UTF-8 newline-delimited JSON (`\n`), with **one complete signed
+  MIP-01 event JSON object per non-empty line** (no unescaped newlines inside
+  an event line).
+- Receivers MUST strictly parse (MIP-01) and verify the ID and signature
+  (MIP-02) of every line independently. Invalid or corrupted lines MUST be
+  rejected and reported without accepting them and without preventing valid
+  independent events in the same bundle from being verified.
+- Any carrier who later regains connectivity MAY submit verified events from a
+  bundle to any relay via ordinary `POST /events` (which does not require the
+  submitter to be the signer).
+
+### Set reconciliation direction
+
+Cursor-based `POST /events/sync` requires rescanning retained history when
+cursors expire after long outages or censorship blackouts, and does not apply
+to peer-to-peer offline exchanges. Future revisions of this MIP reserve space
+for an optional **range-based set reconciliation** extension (such as
+Negentropy-style hash fingerprints over `(created_at, id)` ranges) so two
+relays or devices can identify missing event IDs in minimal bandwidth without
+server-bound cursors.
+
 ### Explicit assisted lookup
 
 `GET /events/{id}?lookup=true` is optional. It requires both an explicit caller
@@ -187,7 +250,10 @@ the endpoint binding under the future announcement profile.
 Before acceptance, demonstrate:
 
 - Announcement authenticity, expiration, address binding, and update ordering.
-- Separation of public announcements from private imported contacts.
+- Separation of public announcements from `private_bridge` and manually
+  imported contacts (no leakage of bridge secrets into `GET /relays`).
+- `.murm` NDJSON bundle import/export with per-line cryptographic verification
+  and isolation of corrupted lines.
 - Duplicate suppression including reformatting and post-eviction reacceptance.
 - Finite work under total peer failure and changing destination lists.
 - Recovery after restart, expired cursors, replay, and local policy rejection.
@@ -234,9 +300,12 @@ or peer sets) rather than blindly forwarding every accepted event everywhere.
 ## Open Decisions
 
 Assign the announcement and user relay-list kinds and finalize their fields,
+multi-transport endpoint schema (`https`, `onion`, `stealth-https`, `ohttp`),
 response container, endpoint/key authentication (with distinct MIP-02 domain
-separation), expiry, supersession, and anti-rollback rules. MIP-03 defines
-propagation policy descriptors, retryable failures, full-queue behavior, and
-sync rejection handling for the initial experimental profile. Complete lookup
-incomplete/not-found responses and safe address handling for automatic
-discovery. The first two-relay test uses manually configured peers.
+separation), expiry, supersession, and anti-rollback rules. Finalize an
+optional range-based set reconciliation wire format for post-blackout and
+offline sync. MIP-03 defines propagation policy descriptors, retryable
+failures, full-queue behavior, and sync rejection handling for the initial
+experimental profile. Complete lookup incomplete/not-found responses and safe
+address handling for automatic discovery. The first two-relay test uses
+manually configured peers.
