@@ -14,9 +14,9 @@ or complete private-message cryptographic suite is claimed.
 2. [MIP-01](MIP-01.md) and [MIP-02](MIP-02.md): envelope and verification.
 3. [MIP-03](MIP-03.md): publication, local query, sync, and capability boundaries.
 4. [MIP-04](MIP-04.md): articles, revision conflicts, withdrawal, and current view.
-5. [MIP-06](MIP-06.md): discovery, propagation, recovery, and bounded lookup.
-6. [MIP-07](MIP-07.md) and [MIP-08](MIP-08.md): private messages and application guidance.
-7. [MIP-09](MIP-09.md): connectivity, privacy, and remaining blocking threats.
+5. [MIP-06](MIP-06.md): discovery, multi-transport relays, private bridges, `.murm` bundles, propagation, and lookup.
+6. [MIP-07](MIP-07.md), [MIP-08](MIP-08.md), and [MIP-10](MIP-10.md): private messages, portability, and opt-in key delegation/revocation.
+7. [MIP-09](MIP-09.md): client anonymization tiers, privacy hygiene, and blocking resistance.
 8. [MIP-05](MIP-05.md): candidate compatibility profile and readiness gaps.
 
 ## Proposal index
@@ -33,6 +33,7 @@ or complete private-message cryptographic suite is claimed.
 | [MIP-07](MIP-07.md) | Private Messaging | `draft` |
 | [MIP-08](MIP-08.md) | Portability and Key Management Guidance | `draft` |
 | [MIP-09](MIP-09.md) | Connectivity, Privacy, and Blocking Resistance | `draft` |
+| [MIP-10](MIP-10.md) | Delegated Signing and Key Revocation | `draft` |
 
 The [kind registry](KIND-REGISTRY.md) distinguishes active draft reservations
 from historical reservations and unassigned future kinds.

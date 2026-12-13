@@ -130,6 +130,12 @@ citation formatting SHOULD degrade gracefully by displaying the readable source
 text. Relays validate the signed string and bounded metadata; they do not
 render articles.
 
+Because external image and media URLs leak reader IPs to third-party hosts
+(MIP-09), self-contained media and evidentiary attachments (such as photos or
+documents) are intended to use future SHA-256 content-addressed blob references
+transportable over relays, `.onion` links, and `.murm` bundles rather than
+untrusted external image hosts.
+
 ### Preferred revision and conflicts
 
 Among valid events for the same publication:
@@ -321,10 +327,10 @@ A high revision is an author's declared preference, not a network consensus
 result. Malicious authors can publish extreme revision values; other signers
 cannot take over that publication by doing so.
 
-Because version 1 identity is a single signing key without protocol-level
-revocation, compromising that key allows an attacker to publish forged
-revisions or withdraw all of that key's existing publications. Key rotation or
-delegation requires a separate future proposal or envelope version.
+In direct single-key mode (without [MIP-10](MIP-10.md)), compromising the
+signing key allows an attacker to publish forged revisions or withdraw all of
+that key's existing publications. High-risk authors facing device confiscation
+can use opt-in offline master keys and revocable device keys under MIP-10.
 
 Render content as untrusted input. Clients MUST NOT render raw HTML from the
 source as active HTML, execute scripts or filters, evaluate arbitrary TeX

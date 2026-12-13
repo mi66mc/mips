@@ -85,6 +85,52 @@ prime-order-subgroup rejection for `A` or `R` points: because `signature` is
 excluded from `id`, signature malleability cannot change an event's identity or
 split storage deduplication.
 
+### Optional Proof-of-Work
+
+When a relay's admission policy requests Proof-of-Work (MIP-03), difficulty is
+measured as `leading_zero_bits(raw_id)`: the number of consecutive `0` bits
+starting from the most significant bit of `raw_id[0]` through `raw_id[31]`
+(range `0..256`). For example, a digest beginning with bytes `0x00, 0x0f` has
+12 leading zero bits (`00000000 00001111`), and `0x00, 0x00, 0x7f` has 17.
+
+To satisfy a required difficulty `N > 0` via **event-bound PoW**:
+
+1. `header.pow` MUST be a valid closed object with `nonce` (`1–64` ASCII
+   characters matching `[A-Za-z0-9._~-]{1,64}`) and integer `target_bits`
+   (`1 <= target_bits <= 256`) such that `target_bits >= N` (preventing
+   accidental zero bits from being mistaken for committed work).
+2. `leading_zero_bits(raw_id) >= N`.
+
+Malformed `header.pow` fails structural validation even when `N == 0`; only
+enforcing a non-zero difficulty `N` is local relay policy (layer 4).
+
+To allow **third-party submitters** (such as offline `.murm` bundle carriers
+and propagating peer relays that do not hold the signer's private key) to
+satisfy a relay's PoW requirement without altering the signed event, relays
+MAY also accept **submission-bound PoW** (MIP-03 `Murm-Pow` header):
+
+```text
+submission_input = UTF8("murm-pow-v1\0")
+                || UTF8(challenge) || 0x00
+                || raw_id          || 0x00
+                || UTF8(nonce)
+submission_hash  = SHA256(submission_input)
+```
+
+Here `challenge` is a relay-issued ASCII token (`16–128` characters matching
+`[A-Za-z0-9._~-]+`), `raw_id` is the 32-byte event digest, and `nonce` is a
+submitter-chosen ASCII token (`1–64` characters matching `[A-Za-z0-9._~-]+`).
+Because `0x00` cannot appear in `challenge` or `nonce`, field boundaries are
+unambiguous. Submission PoW satisfies `N` when
+`leading_zero_bits(submission_hash) >= N` and the challenge is unexpired and
+valid for that relay.
+
+Because `header.pow` is inside `header`, changing its `nonce` changes `raw_id`
+without modifying the eight-field envelope or signing rules. Proof-of-Work is
+strictly a local admission policy (layer 4): an event without PoW or with fewer
+bits than a particular relay requires remains cryptographically valid
+everywhere.
+
 ## Canonical Examples
 
 The MIP-01 example has this exact canonical unsigned JSON, with no trailing
@@ -121,6 +167,24 @@ d30f034ebad9ab92134afa4949a64620c16544c220deaf0cfdb76797629b8c87570834b45f8602ce
 Formatting whitespace and object member order do not change the ID. Changing
 a string, an array's order, or any signed metadata generally changes the ID.
 Semantically equivalent JSON serializations need not have identical wire bytes.
+
+### Submission Proof-of-Work example
+
+Using the event `raw_id` above (`94570837...`), `challenge = "example-challenge-01"`,
+and `nonce = "7082"` (sent as `Murm-Pow: example-challenge-01:7082`):
+
+Submission input (70 bytes, hex):
+
+```text
+6d75726d2d706f772d7631006578616d706c652d6368616c6c656e67652d303100945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e37907910037303832
+```
+
+Submission SHA-256 hash (`leading_zero_bits = 17`, since `0x00, 0x00, 0x5e`
+begins with `00000000 00000000 0`):
+
+```text
+00005e940d48d31a69ea545f9b5d7d014405b279d8501255b090c56135836a87
+```
 
 ## Validation
 

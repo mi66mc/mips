@@ -29,14 +29,17 @@ core profile. Reintroducing their behavior requires a reviewed MIP.
 
 | Area | Owning draft | Remaining prerequisite |
 | --- | --- | --- |
-| Public signed relay announcements | [MIP-06](MIP-06.md) | Wire fields, identity/address binding, validity, updates. |
+| Public signed relay announcements | [MIP-06](MIP-06.md) | Multi-transport wire fields, identity/address binding, validity, updates. |
 | Signed user relay lists (outbox/inbox hints) | [MIP-06](MIP-06.md) | Wire fields, update ordering, privacy boundaries. |
 | Private-message initialization, per-device subkeys, and receiving info | [MIP-07](MIP-07.md) | Cryptographic profile, device-subkey binding, and announcement formats. |
 | Encrypted messages | [MIP-07](MIP-07.md) | Full packet format, multi-device fan-out, and session rules. |
+| Delegated signing grants (`delegation`) | [MIP-10](MIP-10.md) | Wire fields, scope bounds, and relay resolution rules. |
+| Delegated key revocations (`revocation`) | [MIP-10](MIP-10.md) | Wire fields, bounded retention policy, and recovery rules. |
 
 An unassigned or unsupported number has no semantics a receiver may infer.
 A structurally and cryptographically valid event of such a kind may still be
 stored opaquely under local policy, but that is not semantic validation.
 
-Identity/device authorization is not allocated or implicitly introduced by any
-of these reservations. Core changes and kind evolution follow [MIP-00](MIP-00.md).
+Core changes and kind evolution follow [MIP-00](MIP-00.md). Opt-in delegated
+signing and key revocation are tracked in [MIP-10](MIP-10.md) without modifying
+the core MIP-01 envelope.

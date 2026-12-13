@@ -25,11 +25,12 @@ application to implement every feature or trust a relay's assertions.
 A baseline relay is intended to offer:
 
 - MIP-01 envelope verification (integer-only JSON numbers, strict parsing) and
-  MIP-02 domain-separated hashing/signatures.
+  MIP-02 domain-separated hashing/signatures (plus optional Proof-of-Work).
 - MIP-03 single-event submission, local exact retrieval, local filtered query
-  (`POST /events/query`), incremental sync (`POST /events/sync`), and
-  capability discovery.
-- MIP-06 relay contacts and bounded default propagation of new accepted events.
+  (`POST /events/query`), incremental sync (`POST /events/sync`), optional PoW
+  policy, and capability discovery.
+- MIP-06 relay contacts (multi-transport, private bridges, `.murm` offline
+  bundles) and bounded default propagation of new accepted events.
 - Explicit policy and overload refusals without redefining signature validity.
 - No protocol registration, login, password, session, JWT, or API key.
 
@@ -134,9 +135,10 @@ and operational limits. They may refuse a valid event or stop serving it.
 A declared retention deadline describes a commitment, not proof of compliance.
 MIP-03 defines the per-admission limits and declared early-removal exceptions.
 
-Prevent abuse with finite aggregate and per-origin budgets. No mandatory
-CAPTCHA, payment, proof of work, or central ban list is part of this baseline.
-No guarantee is made against volumetric network attacks.
+Prevent abuse with finite aggregate budgets, per-origin controls, and optional
+permissionless Proof-of-Work (`pow_required` in MIP-03, essential for shared
+Tor/VPN/bridge exits). No mandatory CAPTCHA, payment, or central ban list is
+part of this baseline. No guarantee is made against volumetric network attacks.
 
 ### Clients, identity, and devices
 
@@ -159,14 +161,14 @@ settle the identity scope for the experimental profile.
 
 | Area | Written behavior | Still blocks acceptance |
 | --- | --- | --- |
-| Event envelope and signatures | Eight fields, integer-only JCS hash, domain-separated RFC 8032 Ed25519. | Cross-language strict-JSON and rejection test vectors across independent implementations. |
-| HTTP | POST-only query/sync, live keyset `view: current`, bounded tombstones, errors, rate limits. | Exercise restart, eviction, concurrent updates, and optional lookup behavior. |
+| Event envelope and signatures | Eight fields, integer-only JCS hash, domain-separated RFC 8032 Ed25519, optional `header.pow`. | Cross-language strict-JSON and rejection test vectors across independent implementations. |
+| HTTP | POST-only query/sync, live keyset `view: current`, bounded tombstones, optional PoW (`422 pow_required`), stealth paths, `.onion`/OHTTP binding. | Exercise restart, eviction, concurrent updates, PoW under load, and optional lookup behavior. |
 | Publications | Complete revisions, CommonMark + extensions, structured `header.references`, bounded anti-rollback state. | Inline citation fallback details, math subset bounds, and stable link URI syntax. |
-| Relay network | Best-effort propagation, contacts, bounded lookup, recovery, outbox/inbox direction. | Relay-announcement and user relay-list wire schemas, key/address binding, allocations. |
+| Relay network | Multi-transport contacts (`https`, `onion`, `stealth-https`, `ohttp`), private bridges, `.murm` offline bundles, propagation, recovery, outbox/inbox & set reconciliation direction. | Relay-announcement and user relay-list wire schemas, key/address binding, set reconciliation format, allocations. |
 | Private messages | Double Ratchet, reusable prekeys, visible sender/recipient, per-device subkeys & push transport identified. | Authenticated session setup, device-subkey schema, push transport extension, reviewed crypto suite, and wire format. |
 | Portability | Same key across apps; recommendations for history and secrets. | Application-layer formats, outside protocol acceptance. |
-| Blocking resistance | Cached contacts, alternate relays/addresses, proxy policy. | Concrete stronger transports and evaluation. |
-| Identity | Single signing key in v1 (no protocol revocation). | Custody/recovery belong to apps; key rotation/delegation is future extension work. |
+| Blocking resistance | Client-owned anonymization across 4 tiers (HTTPS/OHTTP, stealth bridge → `.onion`, direct Tor `.onion`, offline `.murm`), fail-closed & leak-prevention rules. | Invite URI format, embedded Tor/OHTTP client evaluation under DPI and active probing. |
+| Identity & delegation | Single signing key in v1 core; opt-in offline master key + revocable device keys in MIP-10. | MIP-10 kind allocations, wire schema, and bounded revocation storage rules. |
 
 “Draft” is not a security certification. Applications must identify any
 experimental choices they add instead of presenting private extensions as a
