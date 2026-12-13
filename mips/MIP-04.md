@@ -29,6 +29,15 @@ without depending on mutable records controlled by one application or relay.
 The common publication header uses:
 
 ```ts
+type PublicationReference = {
+  id: string
+  title: string
+  authors?: string[]
+  published?: string
+  url?: string
+  note?: string
+}
+
 type PublicationHeader = {
   publication: string
   revision: number
@@ -37,6 +46,7 @@ type PublicationHeader = {
   summary?: string
   topics?: string[]
   language?: string
+  references?: PublicationReference[]
 }
 ```
 
@@ -46,16 +56,28 @@ case-sensitive. Reusing it means revising the same work, not creating another.
 It need not equal the title, and a title change must not change this identity.
 
 `title` and `summary` are optional strings of at most 200 and 1000 Unicode
-scalar values respectively. `topics` is an optional array of at most 20 unique
+scalar values respectively. `topics` is an optional array of 0–20 unique
 strings, each with 1–64 Unicode scalar values. `language` is an optional
 non-empty string of at most 64 Unicode scalar values; apps SHOULD use a BCP 47
-language tag, but relay validation only checks its string bounds. Compare all
+language tag, but relay validation only checks its string bounds.
+
+`references` is an optional array of 0–200 bibliographic entries, each with a
+unique `id` (1–64 ASCII characters matching
+`[A-Za-z0-9][A-Za-z0-9._:-]{0,63}`) and required `title` (1–300 Unicode scalar
+values), plus optional `authors` (0–50 strings of 1–128 scalar values),
+`published` (1–64 scalar values), `url` (1–2048 scalar values), and `note`
+(1–500 scalar values). Unknown optional members inside a `PublicationReference`
+object (such as `doi`, `isbn`, or `publisher`) are allowed and remain signed;
+receivers preserve them and ignore fields they do not understand. Compare all
 metadata exactly without normalization.
 
-Unknown header members are allowed as optional metadata and remain signed.
-Receivers preserve them but do not infer unsupported behavior. An extension
-that changes revision preference, authorization, or other security semantics
-requires a separately specified compatible mechanism or a new kind under MIP-00.
+`header` is the single source of truth for structured publication metadata.
+Do not duplicate metadata in an embedded YAML frontmatter block inside
+`content`. Unknown header members are allowed as optional metadata and remain
+signed. Receivers preserve them but do not infer unsupported behavior. An
+extension that changes revision preference, authorization, or other security
+semantics requires a separately specified compatible mechanism or a new kind
+under MIP-00.
 
 For the direct-signing model in this draft, the logical identity is:
 
@@ -81,28 +103,32 @@ complete signed snapshot.
 ### Published content
 
 When `status` is `published`, `content` MUST be a JSON string containing the
-complete article in [Pandoc Markdown](https://pandoc.org/MANUAL.html#pandocs-markdown).
-This is the default format for publications and requires no format field.
+complete article in [CommonMark](https://spec.commonmark.org/0.31.2/) with a
+small, portable set of extensions:
+
+- GFM tables and footnotes for structured prose.
+- Optional delimited math (`$...$` inline and `$$...$$` display).
+- Optional inline citations (`[@id]` or `[@id, locator]`) referencing entries
+  declared in `header.references`.
+
 Use the original Markdown source as the signed value; do not replace it with
-rendered HTML or reformat the source before verifying the event. Other kinds
-continue to define their own content.
+rendered HTML or reformat the source before verifying the event. Do not rely on
+YAML frontmatter blocks inside `content` for metadata or bibliographies: all
+structured metadata and citation definitions travel in `header`, avoiding
+duplicated metadata and YAML parser attack surface.
 
-The publication profile is intended to cover tables and captions, footnotes,
-math, and [citations with a generated bibliography](https://pandoc.org/MANUAL.html#citation-syntax).
-An article that uses citation keys MUST include their bibliographic data in
-`references` in the article's YAML metadata. Rendering citations must not
-depend on fetching an external bibliography. Bibliographic URLs may still
-be displayed as links to the sources.
+Rendering citations MUST NOT depend on fetching an external bibliography.
+Bibliographic `url` values may be displayed as untrusted links after scheme
+validation (e.g. `https:` or `http:` only). Reference completeness between
+inline `[@id]` tokens and `header.references` is an authoring/rendering check;
+relay event validation checks the body type and bounded `header` structure
+without parsing Markdown.
 
-Reference completeness is an authoring/rendering check. Relay event validation
-checks the body type and bounded metadata, without parsing Markdown or YAML;
-the validated-kind claim does not certify that citations exist or are correct.
-
-The MIP defines the interchange format, not the editor, renderer, or a
-dependency on the Pandoc executable. The exact dialect version, required
-extensions, default citation style, and fallback for unsupported syntax
-remain open before acceptance of a complete rendering profile. Relays validate
-the signed string and bounded metadata; they do not render articles.
+The MIP defines the interchange format, not the editor, renderer, or any
+external tool dependency. Clients that do not implement optional math or
+citation formatting SHOULD degrade gracefully by displaying the readable source
+text. Relays validate the signed string and bounded metadata; they do not
+render articles.
 
 ### Preferred revision and conflicts
 
@@ -149,17 +175,47 @@ fabricate a replacement event from local metadata.
 Persist a high-water record for each known publication: greatest validated
 `(revision, id)` and its published/withdrawn status. This is local metadata
 derived from a verified event; it is never a fabricated signed event.
-Keep it across ordinary restarts even when the winning content expires.
-It remains until an explicit store reset, and must not be evicted silently
-while offering current view.
+Keep it across ordinary restarts for as long as any lower revision of that
+publication remains stored locally, and for at least the advertised
+`publication_tombstone_seconds` after the winning revision expires.
 
 If the winner is no longer servable, omit the publication from current results
 without substituting a lower revision. Raw history and exact retrieval may
 still serve retained older editions. A higher valid revision can become current.
-If the preference-state budget is full, reject a new publication before
-acknowledging storage or disable the current-view capability with an explicit
-error; do not forget a winner to make room. An explicit store reset invalidates
-all cursors and cached current-view knowledge of that instance.
+
+To prevent permanent state-exhaustion denial of service under open admission,
+high-water records are classified into three states and are **not** required to
+live forever:
+
+- **Active publication:** the winning revision is still stored and locally
+  servable; its high-water record MUST NOT be evicted while it remains servable.
+- **Protected tombstone:** the winning revision is no longer servable, but at
+  least one lower revision of `(signer, kind, publication)` remains stored
+  locally; its high-water record MUST NOT be evicted while any lower revision
+  remains servable.
+- **Orphan tombstone:** no revision of `(signer, kind, publication)` (neither
+  the winning revision nor any lower revision) remains locally servable.
+
+Garbage-collection and budget rules:
+
+- Once a record becomes an **orphan tombstone** and
+  `publication_tombstone_seconds` has elapsed since the last servable revision
+  expired, the relay MAY garbage-collect it.
+- Under `publication_states` budget pressure, the relay SHOULD evict **orphan
+  tombstones** (oldest first) before rejecting new publications.
+- A relay whose local policy discards older revisions once a higher revision is
+  accepted reduces protected-tombstone retention pressure accordingly.
+- Only when the `publication_states` budget is filled by **active publications
+  and protected tombstones** MUST the relay reject a new publication with
+  `limit_exceeded` (or disable `current_kinds`) rather than dropping an active
+  publication or resurrecting an older retained edition.
+
+Once both all revisions and the tombstone for a publication have expired and
+been evicted, the relay retains no memory of that publication and cannot prevent
+a later standalone resubmission of an older revision. Global eternal
+anti-rollback is impossible under finite storage and permissionless admission.
+An explicit store reset invalidates all cursors and cached current-view
+knowledge of that instance.
 
 Clients with known higher revisions keep the same anti-rollback rule locally.
 A fresh client cannot prove a relay has not omitted a newer event.
@@ -186,10 +242,20 @@ A published revision:
     "publication": "artigo-123",
     "revision": 4,
     "status": "published",
+    "title": "Network blocking overview",
     "topics": ["tecnologia"],
-    "language": "pt-BR"
+    "language": "pt-BR",
+    "references": [
+      {
+        "id": "rfc9505",
+        "title": "A Survey of Worldwide Censorship Techniques",
+        "published": "2024",
+        "url": "https://www.rfc-editor.org/rfc/rfc9505.html",
+        "note": "RFC 9505"
+      }
+    ]
   },
-  "content": "---\nreferences:\n  - id: rfc9505\n    type: report\n    title: A Survey of Worldwide Censorship Techniques\n    number: RFC 9505\n    URL: https://www.rfc-editor.org/rfc/rfc9505.html\n---\n\n## Network blocking\n\nDNS interference and IP blocking target different parts of a connection [@rfc9505, sec. 5]."
+  "content": "## Network blocking\n\nDNS interference and IP blocking target different parts of a connection [@rfc9505, sec. 5]."
 }
 ```
 
@@ -244,9 +310,10 @@ Titles and article text are not implicitly searchable.
 ## Compatibility
 
 This replaces the earlier `document/previous` chain, lowest-ID tie-break,
-and bundled social-kind profile. Published content now uses Pandoc Markdown.
-Migration requires newly signed events; the old event's identity cannot survive
-a change to its signed structure.
+bundled social-kind profile, and earlier Pandoc/YAML-frontmatter draft.
+Published content now uses CommonMark with explicit extensions and structured
+`header.references`. Migration requires newly signed events; an old event's
+identity cannot survive a change to its signed structure.
 
 ## Security Considerations
 
@@ -254,16 +321,23 @@ A high revision is an author's declared preference, not a network consensus
 result. Malicious authors can publish extreme revision values; other signers
 cannot take over that publication by doing so.
 
+Because version 1 identity is a single signing key without protocol-level
+revocation, compromising that key allows an attacker to publish forged
+revisions or withdraw all of that key's existing publications. Key rotation or
+delegation requires a separate future proposal or envelope version.
+
 Render content as untrusted input. Clients MUST NOT render raw HTML from the
-source as active HTML, execute scripts or filters requested by the document,
-or read local files on its behalf. External media can reveal reader
-information. Withdrawal cannot revoke copies, screenshots, caches, backups,
-or someone else's independently signed republication.
+source as active HTML, execute scripts or filters, evaluate arbitrary TeX
+macros or file-inclusion directives in math blocks, or parse untrusted YAML
+frontmatter. Validate `header.references[].url` schemes (e.g. allow only
+`https:` and `http:`) before turning them into clickable links. External media
+can reveal reader information. Withdrawal cannot revoke copies, screenshots,
+caches, backups, or someone else's independently signed republication.
 
 ## Open Decisions
 
-Finalize the full interoperable Pandoc Markdown rendering profile (version,
-supported extensions, citation style, and fallback) and stable link syntax.
-The relay prototype validates signed metadata and string/null bodies without
-rendering articles. Identity is the signing key; moving authorship between
-different keys is not an implicit operation.
+Finalize the exact inline citation syntax/fallback rules, math subset limits,
+and stable publication link URI spelling. The relay prototype validates signed
+metadata (including bounded `header.references`) and string/null bodies without
+rendering articles. Moving authorship between different keys is not an implicit
+operation in version 1.

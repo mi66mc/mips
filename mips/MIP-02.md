@@ -8,9 +8,9 @@ This MIP allocates no event kind.
 
 ## Abstract
 
-Murm hashes a canonical six-field JSON object with SHA-256 and signs the raw
-digest with Ed25519. Every receiver can verify an event without trusting its
-transport or storage provider.
+Murm hashes a canonical six-field JSON object with SHA-256 and signs a
+domain-separated digest (`"murm-event-v1\0" || raw_id`) with Ed25519. Every
+receiver can verify an event without trusting its transport or storage provider.
 
 ## Motivation
 
@@ -46,8 +46,10 @@ Include all nested header and content values without dropping unknown fields.
 
 Canonicalization MUST follow
 [RFC 8785 JCS](https://www.rfc-editor.org/rfc/rfc8785.html), with MIP-01 input
-restrictions. JCS defines property ordering, number and string serialization,
-and UTF-8 output. Ordinary object insertion order is not a substitute.
+restrictions. Because MIP-01 restricts all JSON numbers to exact safe integers,
+canonicalization only requires RFC 8785 UTF-16 code-unit property ordering,
+UTF-8 string serialization, and base-10 integer formatting—never floating-point
+number formatting. Ordinary object insertion order is not a substitute.
 
 ```text
 unsigned = { version, signer, created_at, kind, header, content }
@@ -56,28 +58,32 @@ raw_id = SHA256(canonical_bytes)
 id = lowercase_hex(raw_id)
 ```
 
-No additional domain-separation prefix is included in this draft.
-Changing that decision changes every ID and requires explicit versioning.
-
 ### Signing
 
 Use pure Ed25519 as defined in
 [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032.html), not Ed25519ph.
+Signatures MUST include the fixed 14-byte ASCII domain-separation prefix
+`"murm-event-v1"` followed by a single NUL byte (`0x00`):
 
 ```text
-signature_bytes = Ed25519_sign(private_signing_key, raw_id)
+domain = UTF8("murm-event-v1\0")   // 14 bytes: 6d75726d2d6576656e742d763100
+signing_input = domain || raw_id   // 46 bytes
+signature_bytes = Ed25519_sign(private_signing_key, signing_input)
 signature = lowercase_hex(signature_bytes)
 ```
 
-The signature input is the **raw 32-byte digest**, not its 64-character hex
-representation and not a serialization of the event with `id` added.
+The signature input is the **46-byte domain-separated digest**, not the bare
+32-byte digest, not its 64-character hex representation, and not a second
+serialization of the event with `id` added.
 
 The signer key is 32 bytes and the signature is 64 bytes. Reject malformed
-encodings and scalars outside the Ed25519 range. The draft retains strict
-canonical point decoding: the public key is a non-identity prime-order-subgroup
-point; the signature's R point is canonically encoded and in that subgroup.
-Signature validity MUST NOT depend on a library's permissive decoding defaults.
-Cross-library verification of these edge cases is required before acceptance.
+encodings and non-canonical `S` scalars (`S >= L`, where `L` is the Ed25519
+group order). Verification follows standard RFC 8032 (or ZIP-215) decoding
+supported by mainstream libraries (OpenSSL, Go `crypto/ed25519`, WebCrypto,
+`libsodium`, and `ed25519-dalek`). Implementations MUST NOT require non-standard
+prime-order-subgroup rejection for `A` or `R` points: because `signature` is
+excluded from `id`, signature malleability cannot change an event's identity or
+split storage deduplication.
 
 ## Canonical Examples
 
@@ -94,6 +100,12 @@ ID:
 945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791
 ```
 
+Domain-separated signing input (46 bytes, hex):
+
+```text
+6d75726d2d6576656e742d763100945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791
+```
+
 Public RFC 8032 example seed, **never suitable for a real identity**:
 
 ```text
@@ -103,7 +115,7 @@ Public RFC 8032 example seed, **never suitable for a real identity**:
 Signature:
 
 ```text
-8ab72b5776fbd22b5530c93e7262012b94a73b37c4e9f097d9bf4f8d0d738cb3f517c8b3ebb4e8c3ffb894769b5448a532b1674e2357caa0c051f7c725b4fc01
+d30f034ebad9ab92134afa4949a64620c16544c220deaf0cfdb76797629b8c87570834b45f8602cec2bf5e7629a4953489ae1177dcfb9d86b1d6c0f2181cf200
 ```
 
 Formatting whitespace and object member order do not change the ID. Changing
@@ -116,8 +128,9 @@ Semantically equivalent JSON serializations need not have identical wire bytes.
 2. Construct and canonicalize the six-field object.
 3. Hash its UTF-8 bytes.
 4. Compare the result with the declared ID.
-5. Decode and validate the signer key and signature.
-6. Verify Ed25519 against the recomputed raw digest.
+5. Decode and validate the signer key and signature (rejecting `S >= L`).
+6. Construct `UTF8("murm-event-v1\0") || raw_id` from the recomputed digest and
+   verify the Ed25519 signature against it.
 7. Separately validate the kind and local policy.
 
 A declared ID is never trusted as the signature input without recomputing it.
@@ -144,13 +157,28 @@ Real signing secrets require a cryptographically secure random generator and
 protected local storage. Use maintained cryptographic implementations; this MIP
 is not an instruction to implement curve arithmetic.
 
+The `"murm-event-v1\0"` domain separator prevents signatures over Murm events
+from being replayed or confused with signatures produced by the same key in
+other contexts (such as external signers in MIP-08, endpoint-authentication
+challenges in MIP-06, or messaging prekeys in MIP-07). Any future signing
+context in Murm MUST define its own distinct domain separator.
+
+Signing the 32-byte SHA-256 digest rather than the full canonical event bytes is
+a deliberate trade-off: it allows compact hardware and external signers to sign
+large events without streaming the entire payload, at the cost of depending on
+SHA-256 collision resistance rather than Ed25519's built-in SHA-512 message
+hashing. If SHA-256 collision resistance is ever broken, a new core envelope
+version is required.
+
 Do not normalize Unicode or discard nested fields. Canonicalization failure
 must fail closed. A valid signature is not proof that a relay served the newest
 event, all events, or any promised replica.
 
 ## Open Decisions
 
-Before accepting this draft, verify the strict point-validation profile across
-the chosen libraries and document its rejection cases in this MIP. Private
-message key agreement is specified separately by MIP-07. Backup encryption
-belongs to applications; MIP-08 provides guidance rather than a required format.
+Before accepting this draft, verify canonicalization and signature rejection
+cases (including duplicate keys, floats, lone surrogates, non-canonical `S`,
+and domain-separation mismatch) across independent implementations in multiple
+languages. Private message key agreement is specified separately by MIP-07.
+Backup encryption belongs to applications; MIP-08 provides guidance rather than
+a required format.

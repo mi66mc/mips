@@ -8,12 +8,8 @@ There is no protocol login, central identity server, or mandatory direct
 connection between users. Each MIP defines its kinds and application semantics.
 
 This repository contains **specification drafts, not a relay or client
-implementation**. The October 2026 redesign is now reflected in the MIPs.
-It replaces the earlier experimental draft and is not wire-compatible with it.
-
-For a Portuguese explanation of the design, examples, and remaining decisions,
-see [the architecture overview](ARCHITECTURE-DRAFT.md). For protocol rules,
-start with [the MIP index](mips/README.md).
+implementation**. All protocol rules live directly in [the MIPs](mips/README.md)
+so there is a single source of truth.
 
 ## Trust and limits
 
@@ -50,17 +46,20 @@ type Event = {
 
 Exactly these eight top-level fields are allowed in version 1. `header` is
 public, structured metadata; `content` is a JSON value defined by the kind.
+JSON numbers at any depth are restricted to exact safe integers (no floats).
 No universal attachment, recipient, device, or delegation field is imposed.
 
 ```text
 unsigned = { version, signer, created_at, kind, header, content }
 raw_id = SHA256(UTF8(JCS(unsigned)))
 id = lowercase_hex(raw_id)
-signature = lowercase_hex(Ed25519_sign(private_key, raw_id))
+signing_input = UTF8("murm-event-v1\0") || raw_id
+signature = lowercase_hex(Ed25519_sign(private_key, signing_input))
 ```
 
-The hash input is an object, not an array. Ed25519 signs the raw 32-byte digest,
-not the hex string or a second event serialization.
+The hash input is an object, not an array. Ed25519 signs the 46-byte
+domain-separated digest (`"murm-event-v1\0" || raw_id`), not the bare hash, the
+hex string, or a second event serialization.
 [MIP-02](mips/MIP-02.md) contains a complete recomputable example.
 
 ## HTTP interface
@@ -69,10 +68,8 @@ not the hex string or a second event serialization.
 | --- | --- |
 | Publish one event | `POST /events` |
 | Retrieve a local event | `GET /events/{id}` |
-| Query local events | `QUERY /events` |
-| Query compatibility form | `POST /events/query` |
-| Follow local admissions | `QUERY /events/sync` |
-| Sync compatibility form | `POST /events/sync` |
+| Query local events | `POST /events/query` |
+| Follow local admissions | `POST /events/sync` |
 | Capabilities and policy | `GET /info` |
 | Public relay contacts | `GET /relays` |
 | Explicit optional exact-ID lookup | `GET /events/{id}?lookup=true` |
@@ -114,17 +111,20 @@ Publications use full immutable revisions, identified by
 Prefer the greatest revision, then greatest event ID. No predecessor chain is
 required.
 
-Published articles carry the full [Pandoc Markdown source](mips/MIP-04.md#published-content)
-in `content`, including any bibliographic data used by their citations.
+Published articles carry [CommonMark](mips/MIP-04.md#published-content) with
+explicit bounded extensions in `content`, and optional structured bibliographic
+entries in `header.references` (no YAML frontmatter).
 
 Withdrawal is another revision with `status: withdrawn` and `content: null`.
 It changes current presentation, not the validity or availability of retained
-history. `view: current` selects the preferred revision before filtering.
+history. `view: current` selects the preferred revision before filtering and
+uses live keyset pagination with bounded high-water tombstone retention.
 
-[Private messages](mips/MIP-07.md) use Double Ratchet in the initial draft.
-Sender and recipient keys are visible for delivery; the body and conversation
-metadata such as topics and reply references are encrypted. The session setup
-and full packet format remain open.
+[Private messages](mips/MIP-07.md) are a separate higher-level track using
+Double Ratchet with planned per-device subkeys and an optional future push
+transport. Sender and recipient keys are visible for delivery; the body and
+conversation metadata such as topics and reply references are encrypted. The
+session setup and full packet format remain open.
 
 ## MIPs
 
@@ -146,24 +146,26 @@ Kind numbers do not imply behavior by range.
 
 ## Remaining work
 
-The MIPs now contain the redesign, but important decisions are explicitly open:
-the full publication rendering profile, relay-announcement authentication, the
-private-message cryptographic profile, and stronger anti-blocking transports.
-Identity is exactly the signing key; custody, backup, recovery, and device
-management belong to users and applications.
+The MIPs define the hardened draft core, while several higher-level areas remain
+explicitly open: inline citation fallback and link URIs, signed relay
+announcements and user relay lists, the private-message cryptographic profile
+and per-device subkeys, optional push transports, and stronger anti-blocking
+transports. Identity in version 1 is the signing key; custody, backup, recovery,
+and device management belong to users and applications.
 
 The [experimental publication test profile](mips/MIP-05.md#experimental-publication-test-profile)
-now specifies the first relay/CLI implementation: complete `/info` and errors,
-per-kind retention, durable cursors and revision state, and bounded propagation
-between manually configured peers. It includes concrete acceptance scenarios.
+specifies the initial relay/CLI implementation: complete `/info` and errors,
+per-kind retention, durable cursors, live keyset `view: current` with bounded
+tombstone reclamation, and bounded propagation between manually configured
+peers. It includes concrete acceptance scenarios.
 
-New concrete editorial choices in this rewrite are listed separately in the
-[architecture overview](ARCHITECTURE-DRAFT.md#19-escolhas-concretas-desta-reescrita).
 None of the MIPs is marked accepted or final. Do not treat architectural
 agreement as a security review or a production interoperability claim.
 
 ## License
 
 The specification text, documentation, and examples in this repository are
-licensed under the GNU Affero General Public License version 3 only
-(`AGPL-3.0-only`). See [LICENSE](LICENSE) for the full terms.
+licensed under the Apache License, Version 2.0 (`Apache-2.0`). See
+[LICENSE](LICENSE) for the full terms. Independent implementations of the Murm
+protocol may be distributed under any license (permissive, copyleft, or
+proprietary).

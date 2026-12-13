@@ -69,18 +69,34 @@ protocol identity; this envelope provides no automatic transfer or recovery.
 ### JSON input
 
 JSON is UTF-8. Implementations MUST reject duplicate object member names at any
-depth, non-finite numbers, invalid Unicode, and lone surrogates. Strings MUST
-NOT be Unicode-normalized during validation or signing.
+depth, floating-point (non-integer) numbers, non-finite numbers, invalid Unicode,
+and lone surrogates. Strings MUST NOT be Unicode-normalized during validation or
+signing.
 
-Numbers use the IEEE 754 binary64 representation required by
-[JCS](https://www.rfc-editor.org/rfc/rfc8785.html).
-Integral values MUST be within `-9007199254740991` to `9007199254740991`.
-Kinds and timestamps additionally require non-negative values. Larger exact
-integers must be represented as strings if their MIP permits them.
-Negative zero follows JCS normalization to zero; it has no distinct meaning.
+Every JSON number at any depth in a version 1 event MUST have an exact
+mathematical integer value within the IEEE 754 safe-integer range
+`-9007199254740991` to `9007199254740991` (`-(2^53 - 1)` to `2^53 - 1`).
+Numbers whose exact value is non-integer (such as `1.5` or `1e-1`) or outside
+that range (such as `1e20`) MUST be rejected; parsers MUST check exact
+integrality and bounds before any lossy floating-point rounding.
+Integer-valued literals written with decimal or exponent notation (such as
+`1.0` or `1e2`) are permitted when their exact value is within range and
+canonicalize to base-10 integer form (`1`, `100`) under
+[JCS](https://www.rfc-editor.org/rfc/rfc8785.html). Kinds and timestamps
+additionally require non-negative integers. Exact decimal values (such as
+prices or coordinates) and integers outside the safe-integer range MUST be
+encoded as strings when their defining MIP permits them. Negative zero (`-0`)
+has no distinct meaning and canonicalizes to `0` under JCS.
 
-These checks apply recursively, including to unknown fields. Parsing that
-silently drops duplicate members before validation is not sufficient.
+Banning floating-point numbers removes cross-language IEEE 754 formatting
+divergence from JCS canonicalization while keeping wire compatibility with
+standard JSON parsers for integer values.
+
+These checks apply recursively, including to unknown fields. Standard parsers
+such as JavaScript `JSON.parse()`, Go `encoding/json`, Python `json.loads()`,
+and `serde_json::Value` silently overwrite duplicate object keys (and some
+accept lone surrogates) and therefore are not sufficient without a strict
+pre-validation or streaming JSON parser.
 
 ### Kind-defined behavior
 
@@ -121,7 +137,8 @@ must not be mistaken for a global timestamp rule.
 ## Canonical Examples
 
 This complete event uses the public example key from MIP-02. Its article body
-is a plain paragraph in the Pandoc Markdown format defined in MIP-04.
+is a plain paragraph in the CommonMark-based publication format defined in
+MIP-04.
 
 ```json
 {
@@ -136,7 +153,7 @@ is a plain paragraph in the Pandoc Markdown format defined in MIP-04.
     "status": "published"
   },
   "content": "Hello Murm.",
-  "signature": "8ab72b5776fbd22b5530c93e7262012b94a73b37c4e9f097d9bf4f8d0d738cb3f517c8b3ebb4e8c3ffb894769b5448a532b1674e2357caa0c051f7c725b4fc01"
+  "signature": "d30f034ebad9ab92134afa4949a64620c16544c220deaf0cfdb76797629b8c87570834b45f8602cec2bf5e7629a4953489ae1177dcfb9d86b1d6c0f2181cf200"
 }
 ```
 
@@ -181,6 +198,7 @@ even when the body contains ciphertext.
 ## Open Decisions
 
 MIP-03 defines the experimental resource-limit and timestamp-policy vocabulary.
-Before acceptance, verify signature edge cases across supported libraries.
-Key management and device use belong to higher layers, not a required
-identity-lifecycle service in the protocol.
+Before acceptance, verify strict JSON parsing and integer/surrogate rejection
+edge cases across independent implementations. Key management and device use
+belong to higher layers, not a required identity-lifecycle service in the
+envelope; see MIP-07 and MIP-08 for device-subkey and recovery boundaries.
