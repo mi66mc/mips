@@ -93,19 +93,43 @@ starting from the most significant bit of `raw_id[0]` through `raw_id[31]`
 (range `0..256`). For example, a digest beginning with bytes `0x00, 0x0f` has
 12 leading zero bits (`00000000 00001111`), and `0x00, 0x00, 0x7f` has 17.
 
-To satisfy a required difficulty `N > 0`:
+To satisfy a required difficulty `N > 0` via **event-bound PoW**:
 
-1. `header.pow` MUST be present with a valid `nonce` (`1–64` ASCII characters
-   matching `[A-Za-z0-9._~-]{1,64}`) and integer `target_bits` (`1 <= target_bits <= 256`)
-   such that `target_bits >= N` (preventing accidental zero bits from being
-   mistaken for committed work).
+1. `header.pow` MUST be a valid closed object with `nonce` (`1–64` ASCII
+   characters matching `[A-Za-z0-9._~-]{1,64}`) and integer `target_bits`
+   (`1 <= target_bits <= 256`) such that `target_bits >= N` (preventing
+   accidental zero bits from being mistaken for committed work).
 2. `leading_zero_bits(raw_id) >= N`.
 
-Because `header.pow` is inside `header`, changing `nonce` changes `raw_id`
+Malformed `header.pow` fails structural validation even when `N == 0`; only
+enforcing a non-zero difficulty `N` is local relay policy (layer 4).
+
+To allow **third-party submitters** (such as offline `.murm` bundle carriers
+and propagating peer relays that do not hold the signer's private key) to
+satisfy a relay's PoW requirement without altering the signed event, relays
+MAY also accept **submission-bound PoW** (MIP-03 `Murm-Pow` header):
+
+```text
+submission_input = UTF8("murm-pow-v1\0")
+                || UTF8(challenge) || 0x00
+                || raw_id          || 0x00
+                || UTF8(nonce)
+submission_hash  = SHA256(submission_input)
+```
+
+Here `challenge` is a relay-issued ASCII token (`16–128` characters matching
+`[A-Za-z0-9._~-]+`), `raw_id` is the 32-byte event digest, and `nonce` is a
+submitter-chosen ASCII token (`1–64` characters matching `[A-Za-z0-9._~-]+`).
+Because `0x00` cannot appear in `challenge` or `nonce`, field boundaries are
+unambiguous. Submission PoW satisfies `N` when
+`leading_zero_bits(submission_hash) >= N` and the challenge is unexpired and
+valid for that relay.
+
+Because `header.pow` is inside `header`, changing its `nonce` changes `raw_id`
 without modifying the eight-field envelope or signing rules. Proof-of-Work is
-strictly a local admission policy (layer 4): an event without `header.pow` or
-with fewer bits than a particular relay requires remains cryptographically
-valid everywhere.
+strictly a local admission policy (layer 4): an event without PoW or with fewer
+bits than a particular relay requires remains cryptographically valid
+everywhere.
 
 ## Canonical Examples
 

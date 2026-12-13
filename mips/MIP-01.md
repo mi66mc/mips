@@ -127,11 +127,14 @@ unrelated meanings:
   }
   ```
 
-  Events omit `header.pow` when no PoW is needed.
+  Events omit `header.pow` when no PoW is needed. When `header.pow` is present,
+  it MUST be a valid closed object (no extra members); malformed `header.pow`
+  MUST be rejected (`422 invalid_event`) regardless of whether the relay
+  currently requires PoW. Only the difficulty threshold is local policy.
 - `header.delegation`: optional 64-character lowercase hexadecimal event ID
   reserved by MIP-10 for delegated signing. Implementations that do not support
-  MIP-10 treat `signer` directly as the signing identity without granting
-  authority over any other key.
+  MIP-10 treat `header.delegation` as opaque and verify `signer` directly
+  without granting authority over any other key.
 
 ### Immutability and local state
 

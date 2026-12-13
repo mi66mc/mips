@@ -60,10 +60,16 @@ The HTTP operations above are transport-agnostic:
 - **Stealth / bridge capability paths:** a relay or private bridge hardened
   against active probing (MIP-06, MIP-09) MAY mount all endpoints under a
   secret operator-chosen path prefix (for example `/<bridge-secret>/events` and
-  `/<bridge-secret>/info`). Probes to unprefixed `/` or `/info` return an
-  innocuous decoy response or `404` so censors cannot fingerprint the host.
-  A bridge secret hides the service from network probes; it is not a user
-  account or identity token.
+  `/<bridge-secret>/info`). `<bridge-secret>` MUST contain at least 128 bits
+  of random entropy (e.g. 22+ URL-safe base64url or 32+ hex characters) and
+  MUST be carried in the path prefix rather than query parameters. **Any**
+  request missing the exact capability prefix (regardless of path or HTTP
+  method, including `/`, `/info`, `/events`, `/events/query`, `/events/sync`,
+  or `/relays`) MUST be handled exclusively by the decoy site or front proxy
+  and MUST NEVER return `application/problem+json` or `urn:murm:problem:*`.
+  On `201 Created`, clients resolve `Location` relative to their configured
+  relay base URL (preserving any stealth prefix). A bridge secret hides the
+  service from network probes; it is not a user account or identity token.
 - **Oblivious HTTP (OHTTP, RFC 9458):** clients and relays MAY carry any MIP-03
   request and response inside OHTTP (`message/ohttp-req` / `message/ohttp-res`)
   through a neutral gateway so the gateway observes the client IP while the
@@ -228,18 +234,29 @@ An omitted operation has no fixed advertised request quota; aggregate overload
 controls still apply. `ip` means the connection's source IP, not an arbitrary
 caller-supplied forwarding header. A deployment may use a trusted reverse
 proxy to establish that IP. IP limits do not identify people or introduce login.
-Because clients using Tor, VPNs, OHTTP gateways, or shared bridges often share
-source IPs, relays accepting anonymous traffic SHOULD rely on optional
-Proof-of-Work (`pow`) alongside aggregate budgets instead of aggressive per-IP
-blocks alone.
+Because clients using Tor, VPNs, OHTTP gateways, or shared bridges share
+source IPs—and on a Tor `.onion` listener **100% of connections arrive from
+`127.0.0.1`**, while behind an OHTTP gateway **100% arrive from the gateway's
+IP**—low `scope: "ip"` buckets collapse into a single global kill-switch that
+one attacker can exhaust for every user. Listeners serving `.onion` or OHTTP
+traffic MUST NOT treat `127.0.0.1` or the gateway IP as a per-user bucket;
+instead, combine **Tor Onion Service PoW (Tor Proposal 327)** at the rendezvous
+layer (protecting `query`, `sync`, and connection floods before HTTP), strict
+per-request query complexity limits, and optional PoW on `POST /events`.
 
 `pow` advertises optional Proof-of-Work policy under MIP-02: `default_min_bits`
 is an integer in `0..64` (`0` means no PoW required under normal load), and
 `max_required_bits` (`>= default_min_bits`, `0..64`) bounds the difficulty the
 relay may dynamically request under spam load or on shared anonymous exits.
 When an incoming `POST /events` event does not meet the current difficulty,
-return `422 pow_required` with `"required_bits"` so the client can mine a
-conforming event (with `header.pow`) and resubmit.
+return `422 pow_required` with `"required_bits"`, and optionally a short-lived
+relay-bound `"challenge"` (16–128 ASCII chars `[A-Za-z0-9._~-]+`) and
+`"challenge_expires_at"` (Unix seconds). The submitter can then satisfy PoW
+either by mining a newly signed event with `header.pow` (portable across
+relays) **or** by retrying the exact same signed event with the HTTP header
+`Murm-Pow: <challenge>:<nonce>` verified under MIP-02's `murm-pow-v1`
+submission hash (enabling third-party `.murm` carriers and propagating peer
+relays to pay PoW without the signer's private key).
 
 Return `429 rate_limited` with `Retry-After` in seconds until the blocking
 window resets. If multiple rules block, use the longest applicable delay.
@@ -252,8 +269,10 @@ and seen-ID memory. Values are non-negative safe integers; zero can disable
 outbound work while retaining the declared feature. A full queue means no new
 job is scheduled; it does not undo local storage. Retryable peer failures are
 connection errors, `408`, `429`, and `5xx` responses, within the same finite
-budget. Honor `Retry-After` and use increasing delays. A successful `201` or
-`200 already_stored` completes that destination. Other `4xx` refusals are not
+budget. Honor `Retry-After` and use increasing delays. A successful `201` or `200 already_stored` completes that destination. On
+`422 pow_required` with a `challenge`, a peer relay MAY solve submission PoW
+(`Murm-Pow`) within its local CPU budget and retry once, or skip that peer if
+the required difficulty exceeds local budget. Other `4xx` refusals are not
 retried unchanged. Different peers' clocks and policies need not agree.
 
 Announced policies are declarations, not proofs of honesty or unconditional
@@ -612,9 +631,11 @@ verified ID is already stored and locally servable (not past
 `max_retention_seconds`) return `200 already_stored`, otherwise validate
 implemented kind and then local policy (including any active PoW threshold).
 A `422 pow_required` Problem Details body MUST include an integer
-`required_bits` member (`1..64`) stating the difficulty required. For multiple
-request defects use the first encountered in that order. Unknown routes and
-unsupported HTTP methods use normal HTTP semantics.
+`required_bits` member (`1..64`) stating the difficulty required, and SHOULD
+include `challenge` and `challenge_expires_at` so third-party submitters can
+satisfy PoW via the `Murm-Pow` HTTP header without re-signing the event. For
+multiple request defects use the first encountered in that order. Unknown
+routes and unsupported HTTP methods use normal HTTP semantics.
 
 ```json
 {

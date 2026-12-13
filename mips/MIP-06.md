@@ -46,7 +46,10 @@ announcement fields, validity, and update ordering remain open.
 A signature authenticates the announcement's key, not the operator's honesty,
 availability, ownership independence, or possession of particular content.
 The future announcement profile must bind the contacted endpoint to that key;
-TLS ownership of a URL alone is not that binding.
+TLS ownership of a URL alone is not that binding. For `onion` endpoints,
+because a Tor v3 `.onion` address is itself an Ed25519 public key, endpoint
+binding can cross-sign or bind `relay_pubkey` directly to the onion service
+key without relying on public Certificate Authorities.
 
 ### Core relays vs private stealth bridges
 
@@ -175,16 +178,25 @@ MAY be exchanged completely offline (via Wi-Fi Direct, Bluetooth, USB drives,
 animated QR codes, or files) using the **`.murm` bundle format**:
 
 - File extension: `.murm`; media type: `application/x-murm-bundle+ndjson`.
-- Encoding: UTF-8 newline-delimited JSON (`\n`), with **one complete signed
-  MIP-01 event JSON object per non-empty line** (no unescaped newlines inside
-  an event line).
-- Receivers MUST strictly parse (MIP-01) and verify the ID and signature
-  (MIP-02) of every line independently. Invalid or corrupted lines MUST be
-  rejected and reported without accepting them and without preventing valid
-  independent events in the same bundle from being verified.
+- Encoding: UTF-8 (without BOM) newline-delimited JSON, with **one complete
+  signed MIP-01 event JSON object per non-empty line** (no unescaped newlines
+  inside an event line). Canonical writers emit LF (`\n`); importers SHOULD
+  also accept CRLF (`\r\n`) from cross-platform file transfers.
+- Importers MUST stream line-by-line with strict bounds on maximum line bytes
+  (e.g. `event_bytes`), total bundle bytes, and line count so a malicious
+  single-line multi-gigabyte file cannot exhaust memory.
+- Receivers MUST strictly parse (MIP-01), verify the ID and signature (MIP-02),
+  and deduplicate by verified `id` for every line independently. Invalid or
+  corrupted lines MUST be rejected and reported without accepting them and
+  without preventing valid independent events in the same bundle from being
+  verified.
 - Any carrier who later regains connectivity MAY submit verified events from a
   bundle to any relay via ordinary `POST /events` (which does not require the
-  submitter to be the signer).
+  submitter to be the signer). Authors exporting bundles during blackouts
+  SHOULD consider pre-mining modest `header.pow` (e.g. 12–16 bits) when CPU
+  allows; for 0-bit events, carriers can still satisfy a relay's `422
+  pow_required` via MIP-03's `Murm-Pow` submission challenge without needing
+  the author's private key.
 
 ### Set reconciliation direction
 

@@ -120,6 +120,23 @@ In addition to network routing, privacy-hardened clients SHOULD enforce:
 VPN, proxy, OHTTP, or Tor use changes trust and connectivity, not signed-event
 validity. None guarantees absolute anonymity against every adversary.
 
+### Relay and bridge operator hygiene (anti-seizure)
+
+Even honest volunteer relays and bridges can have their servers seized or
+subpoenaed. Operators running censorship-resilient infrastructure SHOULD
+minimize forensically recoverable metadata:
+
+- **No persistent IP or query logs:** do not write client source IPs, HTTP
+  access logs, query filter payloads, or `stealth-https` capability secrets to
+  disk.
+- **In-memory abuse state:** keep IP rate-limit buckets, PoW challenge secrets,
+  and propagation seen-ID caches strictly in RAM.
+- **Stateless ephemeral bridges:** run disposable `stealth-https` entry bridges
+  without persistent storage (RAM-only config/process) so seizing a bridge host
+  yields no user IP history and no `.onion` core relay IP or location.
+- **Tor rendezvous PoW:** enable Tor Onion Service PoW defenses (Tor Proposal
+  327) on `.onion` relays rather than relying on `scope: "ip"` HTTP limits.
+
 ### Remaining threats and limits
 
 The [RFC 9505 censorship survey](https://www.rfc-editor.org/rfc/rfc9505.html)
@@ -135,9 +152,10 @@ hard threats remain:
 - **Endpoint compromise and device seizure:** network anonymity does not
   protect a compromised or confiscated device; see MIP-10 for offline master
   keys and revocable device-signing keys.
-- **Out-of-band distribution:** obtaining the client binary and initial
-  `private_bridge` contacts during severe censorship still requires resilient
-  human or out-of-band distribution channels.
+- **Out-of-band distribution:** obtaining client binaries and initial
+  `private_bridge` contacts during severe censorship requires resilient
+  human/out-of-band distribution (reproducible signed builds, mirrors, QR
+  codes, encrypted messenger bots, or email autoresponders).
 
 ### Application and server censorship
 
