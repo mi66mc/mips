@@ -50,8 +50,9 @@ The `master` key publishes a signed `kind: 6` (`delegation`) event with
   (MUST NOT equal `event.signer`).
 - `allowed_kinds`: non-empty array of 1–32 unique non-negative safe integers
   listing the event kinds the delegate may sign (for example `[0, 1, 2, 5]`).
-  A delegation MUST NOT include kind `6` (`delegation`) or kind `7`
-  (`revocation`) — no transitive delegation chains.
+  A delegation MUST NOT include kind `4` (`relay_announcement`), kind `6`
+  (`delegation`), or kind `7` (`revocation`) — no transitive delegation chains
+  and no delegated relay identity announcements.
 - `can_withdraw`: optional boolean (default `true`). When set to `false`, the
   delegate MAY sign `status: "published"` revisions but is NOT authorized to
   sign `status: "withdrawn"` revisions under `master`—preventing a confiscated
@@ -138,7 +139,11 @@ Because Murm events can arrive in any order:
 - **Delegated event arrives before `delegation`:** a verifier MUST NOT
   attribute the event to `master` until the referenced `delegation` event is
   obtained and verified. Nodes may store the event under `signer = device` per
-  local policy and re-attribute it once `delegation` arrives.
+  local policy and re-attribute it once `delegation` arrives. However, when the
+  referenced `delegation` is already known to be revoked or out of scope
+  (`delegate` mismatch, disallowed kind, or `can_withdraw: false` on a
+  withdrawal), MIP-10-aware relays SHOULD reject the submission with `403
+  policy_rejected` rather than indexing it as an active current publication.
 - **`revocation` arrives before (or after eviction of) `delegation`:** nodes
   MUST persist the revocation record regardless of whether the referenced
   `delegation` is currently stored, so a later arrival of that `delegation`

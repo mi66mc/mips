@@ -90,11 +90,14 @@ Validation rules for `kind: 4`:
 - `transports`: required array of 1–10 entries when `status` is `"published"`
   (optional/empty when `"withdrawn"`). Each entry has `type` (`"https"` or
   `"onion"`) and `url` (1–512 chars, no credentials/userinfo, no query or
-  fragment):
+  fragment, and MUST NOT target private RFC 1918, link-local, multicast, or
+  unspecified IP literals):
   - `https`: `https://` origin (or loopback `http://127.0.0.1` only in local
     testing; public announcements MUST use `https://`).
   - `onion`: `http://<56-char-v3-onion>.onion[:port][/prefix]`.
   - `stealth-https` MUST NEVER appear in `kind: 4` public announcements.
+- `kind: 4` announcements MUST be signed directly by the relay identity key and
+  MUST NOT carry `header.delegation`.
 - `content`: optional bounded JSON object when `"published"`, or `null` when
   `"withdrawn"`.
 
