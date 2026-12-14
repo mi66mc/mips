@@ -4,10 +4,13 @@ Status: `draft`
 
 ## Kind Allocation
 
-This MIP will own two event kinds: `delegation` and `revocation`. Their kind
-numbers and final wire schemas are not allocated yet; see
-[KIND-REGISTRY.md](KIND-REGISTRY.md). This MIP uses the optional
-`header.delegation` field reserved in [MIP-01](MIP-01.md).
+This MIP allocates two event kinds in [KIND-REGISTRY.md](KIND-REGISTRY.md):
+
+- Kind `6`: `delegation` (master-signed device key delegation grant).
+- Kind `7`: `revocation` (master-signed delegation and/or device revocation).
+
+Delegated application events carry the optional `header.delegation` field
+reserved in [MIP-01](MIP-01.md).
 
 ## Abstract
 
@@ -38,22 +41,26 @@ When using MIP-10:
 - **Device key (`device`):** everyday Ed25519 key stored on a phone or laptop.
   Signs application events (such as MIP-04 publications) under a delegation.
 
-### Delegation grant
+### Delegation grant (`kind: 6`)
 
-The `master` key publishes a signed `delegation` event naming:
+The `master` key publishes a signed `kind: 6` (`delegation`) event with
+`content: null` and `header` naming:
 
-- `delegate`: 64-character lowercase hexadecimal Ed25519 public key of `device`.
-- `allowed_kinds`: non-empty array of event kinds the delegate may sign (for
-  example `[1]`). A delegation MUST NOT authorize signing further `delegation`
-  or `revocation` events (no transitive delegation chains).
+- `delegate`: 64-character lowercase hexadecimal Ed25519 public key of `device`
+  (MUST NOT equal `event.signer`).
+- `allowed_kinds`: non-empty array of 1–32 unique non-negative safe integers
+  listing the event kinds the delegate may sign (for example `[0, 1, 2, 5]`).
+  A delegation MUST NOT include kind `6` (`delegation`) or kind `7`
+  (`revocation`) — no transitive delegation chains.
 - `can_withdraw`: optional boolean (default `true`). When set to `false`, the
-  delegate MAY sign `status: "published"` MIP-04 revisions but is NOT
-  authorized to sign `status: "withdrawn"` revisions under `master`—preventing
-  a confiscated phone from even temporarily withdrawing archived publications.
+  delegate MAY sign `status: "published"` revisions but is NOT authorized to
+  sign `status: "withdrawn"` revisions under `master`—preventing a confiscated
+  phone from even temporarily withdrawing archived works.
 - `not_before` and `not_after`: optional non-negative safe-integer Unix
-  timestamps expressing advisory validity bounds.
+  timestamps expressing advisory validity bounds (when both are present,
+  `not_before <= not_after`).
 
-The delegation event's MIP-02 `id` is its `delegation_id`.
+The `kind: 6` event's MIP-02 `id` is its `delegation_id`.
 
 ### Delegated events
 
@@ -95,12 +102,14 @@ the compromised device published `MAX_SAFE_INTEGER`.
 
 If a device is lost, compromised, or confiscated:
 
-1. The user retrieves the offline `master` key and publishes a signed
-   `revocation` event referencing:
-   - `revoked_delegation`: revokes only that specific `delegation_id`; and/or
-   - `revoked_delegate`: permanently revokes that `device` public key under
-     `master` (any subsequent `delegation` granting authority to that same
-     compromised `device` key MUST be ignored).
+1. The user retrieves the offline `master` key and publishes a signed `kind: 7`
+   (`revocation`) event with `content: null` and at least one of:
+   - `revoked_delegation`: 64-character lowercase hex `delegation_id` revoking
+     only that specific `kind: 6` grant; and/or
+   - `revoked_delegate`: 64-character lowercase hex `device` public key
+     permanently revoking that device key under `master` (any prior or future
+     `kind: 6` grant naming that same compromised `device` key under `master`
+     MUST be ignored).
 2. MIP-10-aware relays and clients stop attributing events from the revoked
    device/delegation to `master`, exclude its revisions from current preference
    selection, and recompute preferred revisions from remaining non-revoked
@@ -150,25 +159,27 @@ republish or restore any affected work at a higher revision.
 
 ## Canonical Examples
 
-These are illustrative unsigned fragments; kind numbers are not allocated yet.
+These are illustrative unsigned fragments (not wire-ready signed events).
 
-A delegation fragment (signed by `master`):
+A delegation fragment (`kind: 6`, signed by `master`):
 
 ```json
 {
+  "kind": 6,
   "header": {
     "delegate": "<64-hex-device-pubkey>",
-    "allowed_kinds": [1],
+    "allowed_kinds": [0, 1, 2, 5],
     "can_withdraw": false
   },
   "content": null
 }
 ```
 
-A delegated publication header fragment (signed by `device`):
+A delegated publication header fragment (`kind: 1`, signed by `device`):
 
 ```json
 {
+  "kind": 1,
   "header": {
     "delegation": "<64-hex-delegation-event-id>",
     "publication": "artigo-123",
@@ -179,10 +190,11 @@ A delegated publication header fragment (signed by `device`):
 }
 ```
 
-A revocation fragment (signed by `master`):
+A revocation fragment (`kind: 7`, signed by `master`):
 
 ```json
 {
+  "kind": 7,
   "header": {
     "revoked_delegation": "<64-hex-delegation-event-id>",
     "revoked_delegate": "<64-hex-device-pubkey>"
@@ -207,11 +219,17 @@ Before accepting this MIP, implementations must demonstrate:
 
 ## Relay Indexing
 
-Relays supporting MIP-10 will need indexed lookups for `delegation` and
-`revocation` events by `signer` (`master`) and `delegate`, and must retain
-known revocations with anti-rollback care analogous to MIP-04 publication
-high-water state. Exact filter paths will be fixed when the kinds are
-allocated.
+Relays supporting MIP-10 advertise `features.delegation: true` in `GET /info`,
+persist known revocations regardless of arrival order (retaining revocations
+under a bounded local state budget analogously to MIP-04 tombstones), and may
+advertise the following `header_filters` capabilities:
+
+| Kind | Path | Operators | Purpose |
+| ---: | --- | --- | --- |
+| `6` | `/delegate` | `eq` | Find grants issued to a device key. |
+| `6` | `/allowed_kinds` | `contains` | Find grants authorizing a specific kind. |
+| `7` | `/revoked_delegation` | `eq` | Lookup revocations by grant ID. |
+| `7` | `/revoked_delegate` | `eq` | Lookup revocations by device key. |
 
 ## Compatibility
 
@@ -233,8 +251,6 @@ delegation/revocation state from multiple independent relays or outbox hints
 
 ## Open Decisions
 
-Allocate kind numbers for `delegation` and `revocation`, finalize wire fields
-and relay query/current-view interaction when resolving `(master, kind,
-publication)`, define bounded revocation-retention policies (avoiding unbounded
-state DoS as in MIP-03/MIP-04), and specify client UX for offline master
-signing.
+Standardize client UX for offline master signing (air-gapped QR / hardware
+signers), evaluate optional relay-side `signers` alias expansion vs client-side
+two-step queries, and finalize cross-relay revocation synchronization policies.

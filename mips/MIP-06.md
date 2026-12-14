@@ -4,10 +4,11 @@ Status: `draft`
 
 ## Kind Allocation
 
-Signed relay announcements and signed user relay lists (outbox/inbox hints)
-need kinds owned by this MIP. No numbers are allocated until their wire schemas
-and endpoint-authentication rules are complete.
-See [KIND-REGISTRY.md](KIND-REGISTRY.md).
+This MIP allocates two event kinds in [KIND-REGISTRY.md](KIND-REGISTRY.md):
+
+- Kind `4`: `relay_announcement` (public signed multi-transport relay
+  announcement served by `GET /relays`).
+- Kind `5`: `relay_list` (signed user outbox/inbox relay hints).
 
 ## Abstract
 
@@ -39,16 +40,70 @@ or MIP-03 request semantics:
 | `stealth-https` | HTTPS origin with an operator-chosen secret capability path prefix (`/<bridge-secret>/...`) | Private anti-active-probing entry bridge. |
 | `ohttp` | Gateway URL plus relay OHTTP key configuration (RFC 9458) | IP-separated HTTP access without full Tor latency. |
 
-`GET /relays` returns public signed relay announcement events, not unsigned
-addresses represented as verified identities. The response container, paging,
-announcement fields, validity, and update ordering remain open.
+`GET /relays` returns `200 OK` (`Content-Type: application/json`,
+`Cache-Control: no-store`) with the container:
+
+```json
+{
+  "relays": [ /* signed kind: 4 relay_announcement events */ ]
+}
+```
+
+Relays with `features.relay_announcements: true` MUST return only active
+(`status: "published"`), non-expired (`expires_at > now`) winning `kind: 4`
+events, and MUST NEVER include unsigned addresses or `private_bridge` secrets.
+
+#### Kind `4`: Signed Relay Announcement (`relay_announcement`)
+
+Logical identity: `(signer, 4, "")`, signed by the relay's Ed25519 identity key
+(`relay_pubkey`). Revision preference, withdrawal, and `view: current` follow
+MIP-04.
+
+```ts
+type RelayTransport = {
+  type: "https" | "onion"
+  url: string
+}
+
+type RelayAnnouncementHeader = {
+  revision: number
+  status: "published" | "withdrawn"
+  expires_at: number
+  transports?: RelayTransport[]
+}
+
+type RelayAnnouncementContent = {
+  name?: string
+  description?: string
+  profiles?: string[]
+  accepted_kinds?: number[]
+} | null
+```
+
+Validation rules for `kind: 4`:
+
+- `revision`: positive safe integer (`>= 1`).
+- `status`: `"published"` or `"withdrawn"`.
+- `expires_at`: non-negative safe integer Unix timestamp. When `status` is
+  `"published"`, relays MUST NOT serve the announcement in `GET /relays` once
+  `now >= expires_at`.
+- `transports`: required array of 1–10 entries when `status` is `"published"`
+  (optional/empty when `"withdrawn"`). Each entry has `type` (`"https"` or
+  `"onion"`) and `url` (1–512 chars, no credentials/userinfo, no query or
+  fragment):
+  - `https`: `https://` origin (or loopback `http://127.0.0.1` only in local
+    testing; public announcements MUST use `https://`).
+  - `onion`: `http://<56-char-v3-onion>.onion[:port][/prefix]`.
+  - `stealth-https` MUST NEVER appear in `kind: 4` public announcements.
+- `content`: optional bounded JSON object when `"published"`, or `null` when
+  `"withdrawn"`.
 
 A signature authenticates the announcement's key, not the operator's honesty,
 availability, ownership independence, or possession of particular content.
-The future announcement profile must bind the contacted endpoint to that key;
-TLS ownership of a URL alone is not that binding. For `onion` endpoints,
-because a Tor v3 `.onion` address is itself an Ed25519 public key, endpoint
-binding can cross-sign or bind `relay_pubkey` directly to the onion service
+Relays exposing `GET /relays` SHOULD also expose `relay_pubkey` in `GET /info`
+so clients can verify that a contacted endpoint declares the same identity key.
+For `onion` endpoints, a Tor v3 `.onion` address is itself an Ed25519 public
+key, enabling future cross-signing between `relay_pubkey` and the onion service
 key without relying on public Certificate Authorities.
 
 ### Core relays vs private stealth bridges
@@ -106,10 +161,16 @@ relays are partitioned or drop events under queue/storage pressure.
 To bridge this without introducing a global DHT or central directory, this MIP
 reserves architectural space for two complementary mechanisms:
 
-1. **Signed user relay lists (outbox/inbox hints):** a future signed event kind
-   in which a `signer` declares preferred publication relays (where readers can
-   query their works) and receiving relays (where senders should post MIP-07
-   messages or where setup material is published).
+1. **Signed user relay lists (`kind: 5`, `relay_list`):** a revisioned event
+   with logical identity `(logical_author, 5, "")` (supporting MIP-04 `view:
+   current` and MIP-10 delegation):
+   - `header`: `revision` (positive safe integer `>= 1`), `status`
+     (`"published"` | `"withdrawn"`).
+   - `content`: `null` when `"withdrawn"`; when `"published"`, a JSON object
+     `{"relays": [{"url": string, "transport": "https" | "onion", "role": "both" | "read" | "write"}]}`
+     with 0–50 entries (no credential-bearing URLs). Clients MUST warn users
+     never to put `stealth-https` secret bridge paths into public `kind: 5`
+     lists.
 2. **Relay hints in shared references:** contact links, publication links, and
    QR codes SHOULD carry optional untrusted relay URL hints alongside the
    `signer` public key so a fresh client has an immediate starting point before
@@ -281,7 +342,15 @@ Before acceptance, demonstrate:
 Event deduplication uses MIP-02 IDs. Admission cursors, peer queues, seen-ID
 records, and local retention state are not part of signed events.
 
-Announcement filter paths cannot be specified until the kind schema is fixed.
+Eligible `header_filters` capabilities (paths relative to `header`):
+
+| Kind | Path | Operators | Purpose |
+| ---: | --- | --- | --- |
+| `4` | `/revision` | `eq` | Specific announcement revision. |
+| `4` | `/status` | `eq` | Published or withdrawn announcement. |
+| `5` | `/revision` | `eq` | Specific user relay-list revision. |
+| `5` | `/status` | `eq` | Published or withdrawn relay list. |
+
 Endpoint discovery is not a required global content index.
 
 ## Compatibility
@@ -316,14 +385,8 @@ or peer sets) rather than blindly forwarding every accepted event everywhere.
 
 ## Open Decisions
 
-Assign the announcement and user relay-list kinds and finalize their fields,
-multi-transport endpoint schema (`https`, `onion`, `stealth-https`, `ohttp`),
-response container, endpoint/key authentication (with distinct MIP-02 domain
-separation), expiry, supersession, and anti-rollback rules. Finalize an
-optional range-based set reconciliation wire format for post-blackout and
-offline sync, and explore SHA-256 content-addressed binary/media blob exchange
-for self-contained evidence without external URL leaks. MIP-03 defines
-propagation policy descriptors, retryable failures, full-queue behavior, and
-sync rejection handling for the initial experimental profile. Complete lookup
-incomplete/not-found responses and safe address handling for automatic
-discovery. The first two-relay test uses manually configured peers.
+Finalize cryptographic endpoint-to-key cross-signing (for `https` and `onion`
+transports with distinct MIP-02 domain separation), `GET /relays` pagination
+for very large directories, optional range-based set reconciliation for
+post-blackout and offline sync, SHA-256 content-addressed binary/media blob
+exchange, and lookup incomplete/not-found responses.
