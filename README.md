@@ -144,6 +144,7 @@ session setup and full packet format remain open.
 | [MIP-08](mips/MIP-08.md) | Application portability and key-management guidance | `draft` |
 | [MIP-09](mips/MIP-09.md) | Client anonymization tiers, privacy hygiene, and blocking resistance | `draft` |
 | [MIP-10](mips/MIP-10.md) | Opt-in delegated signing and key revocation (anti-confiscation) | `draft` |
+| [MIP-11](mips/MIP-11.md) | Author profiles (`kind: 0`) and threaded comments (`kind: 2`) | `draft` |
 
 See [KIND-REGISTRY.md](mips/KIND-REGISTRY.md) for draft and historical reservations.
 Kind numbers do not imply behavior by range.

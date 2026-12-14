@@ -176,6 +176,10 @@ admission of kinds absent from `accepted_kinds`; it does not assign semantics.
 `sync` advertises support for `POST /events/sync`. `current_kinds` is the
 subset of `validated_kinds` that supports current-view selection and
 pagination. `relay_announcements` controls `GET /relays` under MIP-06.
+`delegation` (optional boolean, default `false`) advertises MIP-10 delegated
+authorship and revocation-safe `view: current` resolution. `relay_pubkey`
+(optional 64-char lowercase hex string at top level of `GET /info`) exposes the
+relay's Ed25519 identity key for matching signed `kind: 4` announcements.
 `lookup` controls explicit exact-ID assisted lookup; its additional budgets and
 incomplete-search responses are outside the initial test profile.
 

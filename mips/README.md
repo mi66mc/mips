@@ -34,6 +34,7 @@ or complete private-message cryptographic suite is claimed.
 | [MIP-08](MIP-08.md) | Portability and Key Management Guidance | `draft` |
 | [MIP-09](MIP-09.md) | Connectivity, Privacy, and Blocking Resistance | `draft` |
 | [MIP-10](MIP-10.md) | Delegated Signing and Key Revocation | `draft` |
+| [MIP-11](MIP-11.md) | Author Profiles and Comments | `draft` |
 
 The [kind registry](KIND-REGISTRY.md) distinguishes active draft reservations
 from historical reservations and unassigned future kinds.
