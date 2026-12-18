@@ -177,9 +177,9 @@ admission of kinds absent from `accepted_kinds`; it does not assign semantics.
 subset of `validated_kinds` that supports current-view selection and
 pagination. `relay_announcements` controls `GET /relays` under MIP-06.
 `delegation` (optional boolean, default `false`) advertises MIP-10 delegated
-authorship and revocation-safe `view: current` resolution. `relay_pubkey`
+authorship and revocation-safe `view: current` resolution. `relay_signer`
 (optional 64-char lowercase hex string at top level of `GET /info`) exposes the
-relay's Ed25519 identity key for matching signed `kind: 4` announcements.
+relay's ML-DSA-65 `signer` fingerprint for matching signed `kind: 4` announcements.
 `lookup` controls explicit exact-ID assisted lookup; its additional budgets and
 incomplete-search responses are outside the initial test profile.
 
@@ -305,13 +305,13 @@ For a new event accepted and stored:
 
 ```http
 HTTP/1.1 201 Created
-Location: /events/945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791
+Location: /events/347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed23
 Content-Type: application/json
 ```
 
 ```json
 {
-  "id": "945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791",
+  "id": "347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed23",
   "status": "stored",
   "retain_until": 1800000000
 }
@@ -321,7 +321,7 @@ For a valid duplicate still stored, return `200`:
 
 ```json
 {
-  "id": "945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791",
+  "id": "347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed23",
   "status": "already_stored",
   "retain_until": 1800000000
 }
@@ -693,7 +693,7 @@ support advertised by the relay.
 {
   "filters": [{
     "kinds": [1],
-    "signers": ["d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"],
+    "signers": ["f0c4a8bd7a2ce8bd826bc0a0e511ef7f1587728a5309ca38b9c902a87ed89709"],
     "since": 1710000000,
     "until": 1720000000,
     "header": [
@@ -711,7 +711,7 @@ support advertised by the relay.
 {
   "filters": [{
     "kinds": [1],
-    "signers": ["d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"],
+    "signers": ["f0c4a8bd7a2ce8bd826bc0a0e511ef7f1587728a5309ca38b9c902a87ed89709"],
     "header": [{"path": "/publication", "op": "eq", "value": "artigo-123"}]
   }],
   "limit": 20
@@ -734,7 +734,7 @@ concurrent events may share that number. An exact ID identifies one edition.
 {
   "filters": [{
     "kinds": [1],
-    "signers": ["d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"]
+    "signers": ["f0c4a8bd7a2ce8bd826bc0a0e511ef7f1587728a5309ca38b9c902a87ed89709"]
   }],
   "cursor": null,
   "limit": 100

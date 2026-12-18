@@ -39,6 +39,7 @@ type Event = {
   version: 1
   id: string
   signer: string
+  public_key: string
   created_at: number
   kind: number
   header: { [key: string]: JsonValue }
@@ -47,23 +48,27 @@ type Event = {
 }
 ```
 
-Exactly these eight top-level fields are allowed in version 1. `header` is
-public, structured metadata; `content` is a JSON value defined by the kind.
-JSON numbers at any depth are restricted to exact safe integers (no floats).
-No universal attachment, recipient, device, or delegation field is imposed.
+Exactly these nine top-level fields are allowed in version 1. `signer` is the
+64-character lowercase hex SHA-256 fingerprint of the 1,952-byte FIPS 204
+**ML-DSA-65** `public_key` (unpadded base64url). `header` is public, structured
+metadata; `content` is a JSON value defined by the kind. JSON numbers at any
+depth are restricted to exact safe integers (no floats). No universal
+attachment, recipient, device, or delegation field is imposed.
 
 ```text
-unsigned = { version, signer, created_at, kind, header, content }
-raw_id = SHA256(UTF8(JCS(unsigned)))
-id = lowercase_hex(raw_id)
+signer        = lowercase_hex(SHA256(UTF8("murm-signer-v1\0") || raw_public_key))
+unsigned      = { version, signer, created_at, kind, header, content }
+raw_id        = SHA256(UTF8(JCS(unsigned)))
+id            = lowercase_hex(raw_id)
 signing_input = UTF8("murm-event-v1\0") || raw_id
-signature = lowercase_hex(Ed25519_sign(private_key, signing_input))
+signature     = base64url_nopad(ML_DSA_65_sign(private_key, signing_input, ctx=""))
 ```
 
-The hash input is an object, not an array. Ed25519 signs the 46-byte
-domain-separated digest (`"murm-event-v1\0" || raw_id`), not the bare hash, the
-hex string, or a second event serialization.
-[MIP-02](mips/MIP-02.md) contains a complete recomputable example.
+The hash input is an object, not an array. Pure **ML-DSA-65 (NIST FIPS 204)**
+signs the 46-byte domain-separated digest (`"murm-event-v1\0" || raw_id`) with
+empty context `ctx = ""`, providing post-quantum authorship integrity by default
+while keeping `signer` compact (64 hex chars) for queries, indexes, and QR codes.
+[MIP-02](mips/MIP-02.md) contains a complete recomputable FIPS 204 example.
 
 ## HTTP interface
 

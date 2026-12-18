@@ -11,8 +11,9 @@ This MIP activates two previously reserved event kinds in
 - Kind `2`: `comment` (revisioned, withdrawable replies to publications or other
   comments).
 
-Their new schemas use the MIP-01 eight-field envelope and MIP-04 complete
-revision semantics. They are not wire-compatible with pre-redesign drafts.
+Their new schemas use the MIP-01 nine-field post-quantum envelope (ML-DSA-65)
+and MIP-04 complete revision semantics. They are not wire-compatible with
+pre-redesign drafts.
 
 ## Abstract
 
@@ -22,10 +23,10 @@ current`, and three-state anti-rollback model established by [MIP-04](MIP-04.md)
 
 ## Motivation
 
-Raw 64-character public keys are unreadable in user interfaces, and standalone
-publications without replies leave readers with no portable discussion layer.
-Reusing MIP-04's complete-revision model avoids introducing a second mutable
-state machine in relays or clients.
+Raw 64-character `signer` fingerprints are unreadable in user interfaces, and
+standalone publications without replies leave readers with no portable
+discussion layer. Reusing MIP-04's complete-revision model avoids introducing a
+second mutable state machine in relays or clients.
 
 ## Specification
 
@@ -183,8 +184,8 @@ A published comment (`kind: 2`) replying to a publication:
     "comment": "c-01j9x4k2",
     "revision": 1,
     "status": "published",
-    "reply_to": "945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791",
-    "root": "945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791",
+    "reply_to": "347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed23",
+    "root": "347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed23",
     "language": "en"
   },
   "content": "Great summary — the DNS interference section matches what we observed locally."
@@ -225,7 +226,7 @@ Eligible `header_filters` capabilities (paths relative to `header`):
 
 ## Compatibility
 
-Both kinds operate exclusively inside the MIP-01 eight-field envelope and MIP-03
+Both kinds operate exclusively inside the MIP-01 nine-field envelope and MIP-03
 HTTP endpoints. Relays that do not validate `kind: 0` or `kind: 2` may reject
 them with `unsupported_kind` or store them opaquely if `accept_unknown_kinds` is
 enabled.
@@ -234,7 +235,8 @@ enabled.
 
 - **No unique usernames:** `profile.name` is self-asserted metadata, not a global
   username registry. Multiple signers may claim the same name; clients MUST
-  distinguish authors by their verified public key (or `MIP-10` master key).
+  distinguish authors by their verified `signer` fingerprint (or `MIP-10` master
+  fingerprint).
 - **Zero external IP leaks:** clients MUST NOT auto-load remote `avatar` or
   embedded image URLs from profiles or comments (MIP-09).
 - **Comment spam:** open comment threads are high-value spam targets; relays

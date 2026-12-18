@@ -34,6 +34,7 @@ type Event = {
   version: 1
   id: string
   signer: string
+  public_key: string
   created_at: number
   kind: number
   header: { [key: string]: JsonValue }
@@ -42,7 +43,7 @@ type Event = {
 }
 ```
 
-All eight properties are required. Extra top-level properties MUST be rejected,
+All nine properties are required. Extra top-level properties MUST be rejected,
 not ignored. There are no universal fields for attachments, recipients,
 logical authors, devices, delegations, or forwarding instructions.
 
@@ -50,17 +51,25 @@ logical authors, devices, delegations, or forwarding instructions.
 | --- | --- |
 | `version` | Core envelope version; not a publication revision. |
 | `id` | Lowercase hexadecimal SHA-256 digest: exactly 64 characters. |
-| `signer` | Ed25519 public signing key, encoded as 64 lowercase hexadecimal characters. |
+| `signer` | Signer identity fingerprint (`SHA256("murm-signer-v1\0" || raw_public_key)`): exactly 64 lowercase hexadecimal characters. |
+| `public_key` | 1,952-byte FIPS 204 ML-DSA-65 public signing key, encoded as 2,603 canonical unpadded base64url characters (`[A-Za-z0-9_-]`). |
 | `created_at` | Non-negative safe integer, Unix seconds declared by the signer. |
 | `kind` | Non-negative safe integer; its MIP assigns meaning. |
 | `header` | Public JSON object; nested objects and arrays are allowed. |
 | `content` | Any JSON value permitted by the defining MIP, not necessarily text. |
-| `signature` | 64-byte Ed25519 signature, encoded as 128 lowercase hexadecimal characters. |
+| `signature` | 3,309-byte FIPS 204 ML-DSA-65 signature, encoded as 4,412 canonical unpadded base64url characters (`[A-Za-z0-9_-]`). |
 
-Lowercase hexadecimal encodings and safe-integer bounds are concrete choices of
-this rewritten draft. They do not finalize the separate private-message format.
+Lowercase hexadecimal IDs/fingerprints, canonical unpadded base64url keys and
+signatures (RFC 4648 §5, no `=` padding, trailing unused bits MUST be zero),
+and safe-integer bounds are concrete choices of version 1. They do not finalize
+the separate private-message format.
 
-A protocol identity is exactly the public signing key in `signer`.
+A protocol identity is the 64-character `signer` fingerprint cryptographically
+bound to the ML-DSA-65 `public_key` (`SHA256("murm-signer-v1\0" || raw_public_key)`).
+Carrying `public_key` inside the envelope keeps every event self-contained and
+independently verifiable offline (including single-event `.murm` files), while
+keeping `signer` compact (64 hex chars) for queries, SQLite indexes, QR codes,
+links, and MIP-10 delegations.
 It does not prove a human identity. Storage, custody, export, recovery, and
 device use of the private key belong to the user or a higher-level application,
 including external signing applications. Changing keys creates another
@@ -161,15 +170,17 @@ must not be mistaken for a global timestamp rule.
 
 ## Canonical Examples
 
-This complete event uses the public example key from MIP-02. Its article body
-is a plain paragraph in the CommonMark-based publication format defined in
-MIP-04.
+This example illustrates the nine-field envelope using the public ML-DSA-65 test
+seed from [MIP-02](MIP-02.md) (with the 2,603-char `public_key` and 4,412-char
+`signature` abbreviated for readability; MIP-02 provides the exact reproducible
+seed, digests, and byte lengths):
 
 ```json
 {
   "version": 1,
-  "id": "945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791",
-  "signer": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "id": "347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed23",
+  "signer": "f0c4a8bd7a2ce8bd826bc0a0e511ef7f1587728a5309ca38b9c902a87ed89709",
+  "public_key": "KEFSipXlzaNdmbyNeXd0tXeyVMoGgN5aB7D9t1hptaalufbg...7R_2YzDVkVUXoJ8SUrYTO0XcBZn4vve8bIgNseYHar5h32yI",
   "created_at": 1710000000,
   "kind": 1,
   "header": {
@@ -178,7 +189,7 @@ MIP-04.
     "status": "published"
   },
   "content": "Hello Murm.",
-  "signature": "d30f034ebad9ab92134afa4949a64620c16544c220deaf0cfdb76797629b8c87570834b45f8602cec2bf5e7629a4953489ae1177dcfb9d86b1d6c0f2181cf200"
+  "signature": "76uuPhNQNO8IOLPoq8nrKzI3PXLRuY6-hQUjMcJjtNOJD2l4...HVFwkq7R1gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBAWFxkg"
 }
 ```
 
@@ -186,8 +197,9 @@ MIP-04.
 
 1. Bound wire size, decompression, and parse depth.
 2. Parse one object using the JSON input rules.
-3. Check the eight fields, types, version, and encodings.
-4. Recompute the ID and verify the signature under MIP-02.
+3. Check the nine fields, types, version, and strict hex/base64url encodings.
+4. Verify `SHA256("murm-signer-v1\0" || decode_base64url(public_key)) == signer`,
+   recompute the ID, and verify the ML-DSA-65 signature under MIP-02.
 5. Validate known kinds under their MIP; otherwise apply opaque-kind policy.
 6. Apply local acceptance policy before reporting storage.
 
