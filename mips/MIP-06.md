@@ -55,9 +55,9 @@ events, and MUST NEVER include unsigned addresses or `private_bridge` secrets.
 
 #### Kind `4`: Signed Relay Announcement (`relay_announcement`)
 
-Logical identity: `(signer, 4, "")`, signed by the relay's Ed25519 identity key
-(`relay_pubkey`). Revision preference, withdrawal, and `view: current` follow
-MIP-04.
+Logical identity: `(signer, 4, "")`, signed by the relay's ML-DSA-65 identity
+key (with 64-hex fingerprint `relay_signer`). Revision preference, withdrawal,
+and `view: current` follow MIP-04.
 
 ```ts
 type RelayTransport = {
@@ -103,11 +103,12 @@ Validation rules for `kind: 4`:
 
 A signature authenticates the announcement's key, not the operator's honesty,
 availability, ownership independence, or possession of particular content.
-Relays exposing `GET /relays` SHOULD also expose `relay_pubkey` in `GET /info`
-so clients can verify that a contacted endpoint declares the same identity key.
-For `onion` endpoints, a Tor v3 `.onion` address is itself an Ed25519 public
-key, enabling future cross-signing between `relay_pubkey` and the onion service
-key without relying on public Certificate Authorities.
+Relays exposing `GET /relays` SHOULD also expose `relay_signer` in `GET /info`
+so clients can verify that a contacted endpoint declares the same ML-DSA-65
+identity fingerprint. For `onion` endpoints, a Tor v3 `.onion` address is itself
+an Ed25519 public key, enabling future cross-signing between the relay's
+ML-DSA-65 identity and the Tor onion service key without relying on public
+Certificate Authorities.
 
 ### Core relays vs private stealth bridges
 
@@ -176,8 +177,8 @@ reserves architectural space for two complementary mechanisms:
      lists.
 2. **Relay hints in shared references:** contact links, publication links, and
    QR codes SHOULD carry optional untrusted relay URL hints alongside the
-   `signer` public key so a fresh client has an immediate starting point before
-   verifying signed relay lists.
+   64-hex `signer` fingerprint so a fresh client has an immediate starting
+   point before verifying signed relay lists.
 
 Relay lists and hints are advisory starting points, not availability proofs.
 Clients still verify every fetched event independently against its `signer`.

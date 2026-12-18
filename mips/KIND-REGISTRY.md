@@ -16,9 +16,9 @@ does not imply accepted semantics or mandatory support by every relay.
 | `7` | `revocation` | [MIP-10](MIP-10.md) | `draft` | Master-signed delegation and/or device key revocation |
 
 The rewrite keeps `0`, `1`, and `2` aligned with their earlier draft concepts
-while replacing their wire schemas with the MIP-01 eight-field envelope and
-MIP-04 complete-revision semantics. Old pre-redesign events cannot be silently
-reinterpreted or converted.
+while replacing their wire schemas with the MIP-01 nine-field post-quantum
+envelope (FIPS 204 ML-DSA-65) and MIP-04 complete-revision semantics. Old
+pre-redesign events cannot be silently reinterpreted or converted.
 
 ## Historical reservations
 

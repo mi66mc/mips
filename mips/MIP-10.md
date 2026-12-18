@@ -16,7 +16,7 @@ reserved in [MIP-01](MIP-01.md).
 
 This MIP defines an opt-in key-delegation and revocation architecture so
 high-risk users can keep an offline master key while signing daily events with
-revocable device keys, without changing the eight-field MIP-01 envelope.
+revocable device keys, without changing the nine-field MIP-01 envelope.
 
 ## Motivation
 
@@ -35,18 +35,20 @@ a single key (`signer` is the author, with no `header.delegation`).
 
 When using MIP-10:
 
-- **Master key (`master`):** long-lived Ed25519 identity anchor kept offline
-  (for example on paper, a hardware signer, or an air-gapped device). Used only
-  to sign delegation events, revocation events, or emergency overrides.
-- **Device key (`device`):** everyday Ed25519 key stored on a phone or laptop.
-  Signs application events (such as MIP-04 publications) under a delegation.
+- **Master key (`master`):** long-lived ML-DSA-65 identity anchor kept offline
+  (for example on paper, a hardware signer, or an air-gapped device), referenced
+  by its 64-hex `signer` fingerprint. Used only to sign delegation events,
+  revocation events, or emergency overrides.
+- **Device key (`device`):** everyday ML-DSA-65 key stored on a phone or laptop,
+  referenced by its 64-hex `signer` fingerprint. Signs application events (such
+  as MIP-04 publications) under a delegation.
 
 ### Delegation grant (`kind: 6`)
 
 The `master` key publishes a signed `kind: 6` (`delegation`) event with
 `content: null` and `header` naming:
 
-- `delegate`: 64-character lowercase hexadecimal Ed25519 public key of `device`
+- `delegate`: 64-character lowercase hexadecimal `signer` fingerprint of `device`
   (MUST NOT equal `event.signer`).
 - `allowed_kinds`: non-empty array of 1–32 unique non-negative safe integers
   listing the event kinds the delegate may sign (for example `[0, 1, 2, 5]`).
@@ -107,10 +109,10 @@ If a device is lost, compromised, or confiscated:
    (`revocation`) event with `content: null` and at least one of:
    - `revoked_delegation`: 64-character lowercase hex `delegation_id` revoking
      only that specific `kind: 6` grant; and/or
-   - `revoked_delegate`: 64-character lowercase hex `device` public key
-     permanently revoking that device key under `master` (any prior or future
-     `kind: 6` grant naming that same compromised `device` key under `master`
-     MUST be ignored).
+   - `revoked_delegate`: 64-character lowercase hex `device` `signer`
+     fingerprint permanently revoking that device key under `master` (any prior
+     or future `kind: 6` grant naming that same compromised `device` fingerprint
+     under `master` MUST be ignored).
 2. MIP-10-aware relays and clients stop attributing events from the revoked
    device/delegation to `master`, exclude its revisions from current preference
    selection, and recompute preferred revisions from remaining non-revoked
@@ -172,7 +174,7 @@ A delegation fragment (`kind: 6`, signed by `master`):
 {
   "kind": 6,
   "header": {
-    "delegate": "<64-hex-device-pubkey>",
+    "delegate": "<64-hex-device-signer>",
     "allowed_kinds": [0, 1, 2, 5],
     "can_withdraw": false
   },
@@ -202,7 +204,7 @@ A revocation fragment (`kind: 7`, signed by `master`):
   "kind": 7,
   "header": {
     "revoked_delegation": "<64-hex-delegation-event-id>",
-    "revoked_delegate": "<64-hex-device-pubkey>"
+    "revoked_delegate": "<64-hex-device-signer>"
   },
   "content": null
 }

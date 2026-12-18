@@ -161,7 +161,7 @@ settle the identity scope for the experimental profile.
 
 | Area | Written behavior | Still blocks acceptance |
 | --- | --- | --- |
-| Event envelope and signatures | Eight fields, integer-only JCS hash, domain-separated RFC 8032 Ed25519, optional `header.pow`. | Cross-language strict-JSON and rejection test vectors across independent implementations. |
+| Event envelope and signatures | Nine fields (`signer` SHA-256 fingerprint + `public_key`), integer-only JCS hash, domain-separated NIST FIPS 204 ML-DSA-65, optional `header.pow`. | Cross-language strict-JSON, base64url, and FIPS 204 ML-DSA-65 interop vectors across independent implementations. |
 | HTTP | POST-only query/sync, live keyset `view: current`, bounded tombstones, optional PoW (`422 pow_required`), stealth paths, `.onion`/OHTTP binding. | Exercise restart, eviction, concurrent updates, PoW under load, and optional lookup behavior. |
 | Publications | Complete revisions, CommonMark + extensions, structured `header.references`, bounded anti-rollback state. | Inline citation fallback details, math subset bounds, and stable link URI syntax. |
 | Relay network | Multi-transport contacts (`https`, `onion`, `stealth-https`, `ohttp`), private bridges, `.murm` offline bundles, propagation, recovery, outbox/inbox & set reconciliation direction. | Relay-announcement and user relay-list wire schemas, key/address binding, set reconciliation format, allocations. |
